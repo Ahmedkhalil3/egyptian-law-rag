@@ -1,0 +1,75 @@
+# The law registry.
+#
+# This file is the single place that says which laws the system covers, how
+# they are grouped into sections, and where each text comes from. Covering one
+# more law means adding one [[laws]] block here; nothing else has to change.
+#
+# Dates are only filled in where the source text itself states them or they
+# were confirmed from a second source. An empty date means "not verified yet".
+
+[[sections]]
+id = "constitution"
+title_ar = "الدستور"
+title_en = "Constitution"
+
+[[sections]]
+id = "work"
+title_ar = "العمل والتأمينات الاجتماعية"
+title_en = "Work and social insurance"
+
+
+[[laws]]
+id = "constitution-2014"
+title_ar = "دستور جمهورية مصر العربية"
+title_en = "Constitution of Egypt (2014 text)"
+year = 2014
+section = "constitution"
+status = "superseded"
+wikisource = "دستور جمهورية مصر العربية (2014)"
+article_count = 247
+note = "Volunteer transcription on Wikisource of the text approved in January 2014, before the 2019 amendments. It has all 247 articles and no sign of shortening, but it is not checked against the Official Gazette. Article 247 says it takes effect from the announcement of the referendum result."
+
+[[laws]]
+id = "labour-12-2003"
+title_ar = "قانون العمل"
+title_en = "Labour Law"
+number = 12
+year = 2003
+section = "work"
+status = "repealed"
+effective_to = 2025-08-31
+repealed_by = "labour-14-2025"
+wikisource = "قانون العمل المصري"
+stop_at = "^قرارات الوزير$"
+article_count = 262
+official_url = "https://www.eta.gov.eg/sites/default/files/2024-10/law-12-2003.pdf"
+note = "Volunteer transcription on Wikisource, not checked against the Official Gazette. It is incomplete and unreliable: it stops at article 257 of 262, skips 33 article numbers between 6 and 257, and at least one number is wrong (the text printed as article 57 belongs to article 58). Ministerial decrees appended on the page are excluded. Article 8 says the law takes effect 90 days after publication; the publication date is not verified, so effective_from is left empty. Replace with an official text once one can be read."
+
+[[laws]]
+id = "labour-14-2025"
+title_ar = "قانون العمل"
+title_en = "Labour Law"
+number = 14
+year = 2025
+section = "work"
+status = "in_force"
+effective_from = 2025-09-01
+repeals = ["labour-12-2003"]
+source = "pdf"
+pdf_url = "https://media.mof.gov.eg/mof-prd/qanwn_aleml_2025_14_f8e36d8b4f.pdf"
+official_url = "https://media.mof.gov.eg/mof-prd/qanwn_aleml_2025_14_f8e36d8b4f.pdf"
+article_count = 298
+note = "Official text as printed in the Official Gazette (issue 18, 3 May 2025), published by the Ministry of Finance. In force from the first day of the month following 90 days after publication, which is 1 September 2025. The Wikisource page for this law is a shortened rewrite (64 of its articles contain ellipses) and is not used."
+
+[[laws]]
+id = "social-insurance-148-2019"
+title_ar = "قانون التأمينات الاجتماعية والمعاشات"
+title_en = "Social Insurance and Pensions Law"
+number = 148
+year = 2019
+section = "work"
+status = "in_force"
+effective_from = 2020-01-01
+wikisource = "قانون 148 لسنة 2019 قانون التأمينات الاجتماعية والمعاشات (مصر)"
+article_count = 170
+note = "Volunteer transcription on Wikisource, not checked against the Official Gazette. It has all 170 article numbers except article 20, which is missing from the page. Article 7 of the issuing law: in force from 1 January 2020, except articles 111-114, which applied from the day after publication."

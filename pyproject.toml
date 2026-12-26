@@ -1,0 +1,34 @@
+[project]
+name = "egyptian-law-rag"
+version = "0.1.0"
+description = "Bilingual (Arabic/English) RAG assistant over Egyptian legislation, with an evaluation suite"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7",
+    "pypdfium2>=4.30",
+    "requests>=2.32",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.2",
+    "ruff>=0.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes
+    "I",   # keep imports sorted
+    "UP",  # modern Python syntax
+    "B",   # likely bugs
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

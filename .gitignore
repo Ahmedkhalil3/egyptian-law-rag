@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Secrets: keep the real key out of git
+.env
+
+# Downloaded pages can be fetched again with the ingest command
+data/raw/
+
+# Built indexes
+data/vector_db/
+
+.DS_Store
