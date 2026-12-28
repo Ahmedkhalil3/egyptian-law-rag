@@ -14,8 +14,8 @@ import hashlib
 import time
 
 from egyptian_law_rag.chunks import Chunk, load_chunks
-from egyptian_law_rag.config import get_settings
-from egyptian_law_rag.embeddings import Embedder, MissingApiKeyError
+from egyptian_law_rag.config import MissingApiKeyError, get_settings
+from egyptian_law_rag.embeddings import Embedder
 from egyptian_law_rag.retrieval import open_retriever
 from egyptian_law_rag.vector_store import VectorStore
 

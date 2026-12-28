@@ -103,6 +103,30 @@ class _FakeEmbeddings:
         return SimpleNamespace(data=data, usage=SimpleNamespace(prompt_tokens=tokens))
 
 
+class FakeChat:
+    """Pretends to be the chat side of the OpenAI client, answering in the fixed structure."""
+
+    def __init__(self, answer: dict | None = None, refusal: str | None = None) -> None:
+        self.answer = answer if answer is not None else _FOUND
+        self.refusal = refusal
+        self.requests: list[tuple[str, list[dict], type]] = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(parse=self._parse))
+
+    def _parse(self, model: str, messages: list[dict], response_format: type) -> SimpleNamespace:
+        self.requests.append((model, messages, response_format))
+        parsed = None if self.refusal else response_format(**self.answer)
+        message = SimpleNamespace(parsed=parsed, refusal=self.refusal)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=message)],
+            usage=SimpleNamespace(prompt_tokens=1000, completion_tokens=50),
+            model=model,
+        )
+
+
+# What the fake chat answers when told nothing else: one of the articles was cited.
+_FOUND = {"found": True, "answer": "واحد وعشرون يومًا (المادة 124).", "cited": [1]}
+
+
 @pytest.fixture
 def counting_embedder() -> CountingEmbedder:
     return CountingEmbedder()
@@ -116,3 +140,8 @@ def overlap_embedder() -> WordOverlapEmbedder:
 @pytest.fixture
 def fake_openai() -> FakeOpenAI:
     return FakeOpenAI()
+
+
+@pytest.fixture
+def fake_chat() -> FakeChat:
+    return FakeChat()

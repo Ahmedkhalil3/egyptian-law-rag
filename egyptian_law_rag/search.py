@@ -13,11 +13,9 @@ which is opened in the browser when a person runs the command.
 from __future__ import annotations
 
 import argparse
-import sys
 
 from egyptian_law_rag import report
-from egyptian_law_rag.config import get_settings
-from egyptian_law_rag.embeddings import MissingApiKeyError
+from egyptian_law_rag.config import SEARCH_PAGE, MissingApiKeyError, get_settings
 from egyptian_law_rag.retrieval import SearchResult, open_retriever
 
 _SNIPPET = 300
@@ -38,19 +36,19 @@ def print_results(results: list[SearchResult]) -> None:
         print(f"     {result.chunk.url}")
 
 
-def a_person_is_reading() -> bool:
-    """True when the command was typed in a terminal, false inside a script."""
-    return sys.stdout.isatty()
-
-
-def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Search the law articles.")
+def add_search_arguments(parser: argparse.ArgumentParser) -> None:
+    """The arguments ``search`` and ``answer`` have in common."""
     parser.add_argument("question")
-    parser.add_argument("--k", type=int, help="how many articles to show")
+    parser.add_argument("--k", type=int, help="how many articles to give the search")
     parser.add_argument("--section", help="only this section of the law, e.g. work")
     parser.add_argument(
         "--no-open", action="store_true", help="write the results page but do not open it"
     )
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Search the law articles.")
+    add_search_arguments(parser)
     args = parser.parse_args(argv)
 
     try:
@@ -65,12 +63,8 @@ def main(argv: list[str] | None = None) -> None:
     results = retriever.search(args.question, section=args.section, k=args.k)
     print_results(results)
 
-    page = report.write_page(args.question, results)
-    if a_person_is_reading() and not args.no_open:
-        report.open_page(page)
-        print(f"\nThe results are on the page just opened in your browser:\n  {page}")
-    else:
-        print(f"\nOpen this file in a browser to read the Arabic properly:\n  {page}")
+    page = report.write_page(report.search_page(args.question, results), SEARCH_PAGE)
+    report.finish_page(page, interactive=report.a_person_is_reading(), open_it=not args.no_open)
 
 
 if __name__ == "__main__":

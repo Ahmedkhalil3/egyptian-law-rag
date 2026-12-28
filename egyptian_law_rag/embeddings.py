@@ -15,7 +15,7 @@ from typing import Protocol
 import numpy as np
 from openai import OpenAI
 
-from egyptian_law_rag.config import EMBEDDINGS_DIR, Settings
+from egyptian_law_rag.config import EMBEDDINGS_DIR, MissingApiKeyError, Settings
 
 # The API takes at most 2,048 texts and 300,000 tokens per request, and at most 8,192
 # tokens in one text. Small batches are easier to retry.
@@ -23,10 +23,6 @@ BATCH_SIZE = 100
 
 # Vector stores and file names accept only these characters in a name.
 _UNSAFE_CHARACTERS = re.compile(r"[^a-zA-Z0-9._-]")
-
-
-class MissingApiKeyError(RuntimeError):
-    """No OpenAI key was found in the environment or in the ``.env`` file."""
 
 
 class Embedder(Protocol):

@@ -1,8 +1,8 @@
 import pytest
 from conftest import CountingEmbedder
 
-from egyptian_law_rag.config import Settings
-from egyptian_law_rag.embeddings import CachedEmbedder, MissingApiKeyError, OpenAIEmbedder
+from egyptian_law_rag.config import MissingApiKeyError, Settings
+from egyptian_law_rag.embeddings import CachedEmbedder, OpenAIEmbedder
 
 
 def test_each_text_is_embedded_once_and_reused_afterwards(tmp_path, counting_embedder):

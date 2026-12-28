@@ -18,8 +18,13 @@ DATA_DIR = ROOT / "data"
 DATASET_FILE = DATA_DIR / "processed" / "articles.jsonl"
 EMBEDDINGS_DIR = DATA_DIR / "embeddings"
 VECTOR_DB_DIR = DATA_DIR / "vector_db"
-# Where the search command writes its results as a page that shows Arabic properly.
+# Where the commands write their results as pages that show Arabic properly.
 SEARCH_PAGE = DATA_DIR / "last_search.html"
+ANSWER_PAGE = DATA_DIR / "last_answer.html"
+
+
+class MissingApiKeyError(RuntimeError):
+    """No OpenAI key was found in the environment or in the ``.env`` file."""
 
 
 class Settings(BaseSettings):

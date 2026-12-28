@@ -15,7 +15,7 @@ data/raw/
 data/embeddings/
 data/vector_db/
 
-# Written again by every search
-data/last_search.html
+# Written again by every search and every answer
+data/last_*.html
 
 .DS_Store
