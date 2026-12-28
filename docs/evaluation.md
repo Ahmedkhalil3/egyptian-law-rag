@@ -191,6 +191,7 @@ The exam side, 51 questions, each answered once after the last change
 | article of a law not in force, cited | 0% | 2% |
 | answer in the letters of its language | 100% | 100% |
 | calls a current text outdated | 0% | 0% |
+| graded right by the judge | 94% | 95% |
 | tokens and seconds per answer | 2,877 and 3.1 | 2,890 |
 
 By language: English 94%, formal Arabic 94%, Egyptian Arabic 100%. By kind, every kind
@@ -203,4 +204,13 @@ gives the date the new law took effect. The Egyptian Arabic answer named both an
 the exam side shows a complete search and two incomplete citations, and nothing was changed
 after reading them.
 
-The answers of the exam side have not been graded by the judge.
+**The judge on the exam side.** It grades 48 of the 51 answers right (94%), three partly (6%)
+and none wrong. The three are the two above and one more: the question about the largest wage
+deduction as a disciplinary penalty for one violation, whose answer gives that limit (five
+days of the basic wage, Article 143) and not the limit for a month. In each of the three, the
+expected answer asks for more than the question does; none of them says something wrong. By
+language: English 88% right, formal Arabic 94%, Egyptian Arabic 100%.
+
+As on the tuning side, these grades were not checked against labels made by hand. What was
+done instead is that the three answers not graded right, and a random 8 of those graded
+right, were read in full against what a correct answer has to say. None was wrong.

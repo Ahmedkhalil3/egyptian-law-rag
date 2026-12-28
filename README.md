@@ -27,7 +27,7 @@ Changes are chosen on the tuning side. The exam side was measured once, at the e
 | Answer in the letters of its language | 100% | 100% |
 | Answer built on a repealed law | 2% | 0% |
 | Calls a current text outdated | 0% | 0% |
-| Graded right by the judge | 95% | not graded yet |
+| Graded right by the judge | 95% | 94% |
 | Tokens per answer, in and out | 2,890 | 2,877 |
 
 The baseline was 84%. The improvements and the numbers behind them are in
