@@ -9,6 +9,7 @@ whether it found an answer at all.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from openai import OpenAI
 from pydantic import BaseModel, Field
@@ -57,36 +58,71 @@ class Answer(BaseModel):
 
 
 @dataclass(frozen=True)
+class Usage:
+    """What one call to the model used."""
+
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+
+    def __add__(self, other: Usage) -> Usage:
+        return Usage(
+            model=other.model,
+            prompt_tokens=self.prompt_tokens + other.prompt_tokens,
+            completion_tokens=self.completion_tokens + other.completion_tokens,
+        )
+
+
+@dataclass(frozen=True)
 class Response:
     answer: str
     found: bool
     sources: list[SearchResult]  # the cited articles, in the order they were cited
     messages: list[dict]  # exactly what was sent to the model
-    model: str
-    prompt_tokens: int
-    completion_tokens: int
+    usage: Usage
+
+    @property
+    def model(self) -> str:
+        return self.usage.model
+
+    @property
+    def prompt_tokens(self) -> int:
+        return self.usage.prompt_tokens
+
+    @property
+    def completion_tokens(self) -> int:
+        return self.usage.completion_tokens
 
 
 class RefusalError(RuntimeError):
     """The model declined to answer in the required structure."""
 
 
+def article_block(result: SearchResult) -> str:
+    """One article as the model sees it: its label, its citation and whether it is in force."""
+    chunk = result.chunk
+    lines = [
+        f"[{result.rank}] {chunk.citation_ar} ({chunk.citation_en})",
+        f"Law status: {_STATUS.get(chunk.law_status, chunk.law_status)}",
+    ]
+    if chunk.chapter:
+        lines.append(chunk.chapter)
+    lines.append(chunk.text)
+    return "\n".join(lines)
+
+
+def articles_text(results: list[SearchResult]) -> str:
+    return "\n\n".join(article_block(result) for result in results)
+
+
 def build_messages(question: str, results: list[SearchResult]) -> list[dict]:
     """What goes to the model: the rules, then the question with the labelled articles."""
-    blocks = []
-    for result in results:
-        chunk = result.chunk
-        lines = [
-            f"[{result.rank}] {chunk.citation_ar} ({chunk.citation_en})",
-            f"Law status: {_STATUS.get(chunk.law_status, chunk.law_status)}",
-        ]
-        if chunk.chapter:
-            lines.append(chunk.chapter)
-        lines.append(chunk.text)
-        blocks.append("\n".join(lines))
     return [
         {"role": "system", "content": _SYSTEM},
-        {"role": "user", "content": f"Question: {question}\n\nArticles:\n\n" + "\n\n".join(blocks)},
+        {
+            "role": "user",
+            "content": f"Question: {question}\n\nArticles:\n\n" + articles_text(results),
+        },
     ]
 
 
@@ -105,34 +141,40 @@ class Answerer:
         self.prompt_tokens = 0
         self.completion_tokens = 0
 
-    def answer(self, question: str, results: list[SearchResult]) -> Response:
-        messages = build_messages(question, results)
+    def complete(self, messages: list[dict], schema: type[BaseModel]) -> tuple[Any, Usage]:
+        """Send ``messages`` and get the reply back as an object of ``schema``."""
         completion = self._client.chat.completions.parse(
-            model=self.model, messages=messages, response_format=Answer
+            model=self.model, messages=messages, response_format=schema
         )
         self.calls += 1
         usage = completion.usage
-        prompt_tokens = usage.prompt_tokens if usage else 0
-        completion_tokens = usage.completion_tokens if usage else 0
-        self.prompt_tokens += prompt_tokens
-        self.completion_tokens += completion_tokens
+        used = Usage(
+            model=completion.model,
+            prompt_tokens=usage.prompt_tokens if usage else 0,
+            completion_tokens=usage.completion_tokens if usage else 0,
+        )
+        self.prompt_tokens += used.prompt_tokens
+        self.completion_tokens += used.completion_tokens
 
         message = completion.choices[0].message
         if message.refusal or message.parsed is None:
             raise RefusalError(message.refusal or "The model returned no structured answer.")
+        return message.parsed, used
+
+    def answer(self, question: str, results: list[SearchResult]) -> Response:
+        messages = build_messages(question, results)
+        answer, usage = self.complete(messages, Answer)
         return Response(
-            answer=message.parsed.answer,
-            found=message.parsed.found,
-            sources=_cited(message.parsed, results),
+            answer=answer.answer,
+            found=answer.found,
+            sources=cited(answer, results),
             messages=messages,
-            model=completion.model,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
+            usage=usage,
         )
 
 
-def _cited(answer: Answer, results: list[SearchResult]) -> list[SearchResult]:
-    """The articles the answer cites, in its order. A label it invented is dropped."""
+def cited(answer: Answer, results: list[SearchResult]) -> list[SearchResult]:
+    """The articles an answer cites, in its order. A label it invented is dropped."""
     if not answer.found:
         return []
     by_label = {result.rank: result for result in results}

@@ -2,8 +2,11 @@
 
 import pytest
 
-from egyptian_law_rag import answer, app, embeddings, index, retrieval, search
+from egyptian_law_rag import answer, app, embeddings, index, retrieval, search, web
 from egyptian_law_rag.config import Settings
+from egyptian_law_rag.index import fill_store
+from egyptian_law_rag.retrieval import Retriever
+from egyptian_law_rag.vector_store import VectorStore
 
 
 def no_key() -> Settings:
@@ -41,6 +44,29 @@ def test_the_interface_without_a_key_stops_the_same_way(monkeypatch):
     with pytest.raises(SystemExit) as exit_info:
         app.main(["--no-browser"])
     assert str(exit_info.value.code).startswith("No OpenAI key found")
+
+
+def test_the_chat_server_without_a_key_stops_the_same_way(monkeypatch):
+    monkeypatch.setattr(web, "get_settings", no_key)
+
+    with pytest.raises(SystemExit) as exit_info:
+        web.main(["--no-browser"])
+    assert str(exit_info.value.code).startswith("No OpenAI key found")
+
+
+def test_the_chat_server_without_the_front_end_says_how_to_build_it(
+    monkeypatch, tmp_path, make_chunk, overlap_embedder
+):
+    store = VectorStore(tmp_path / "db", "test")
+    fill_store([make_chunk()], overlap_embedder, store)
+    monkeypatch.setattr(web, "get_settings", lambda: Settings(openai_api_key="k"))
+    monkeypatch.setattr(web, "open_retriever", lambda settings: Retriever(overlap_embedder, store))
+    monkeypatch.setattr(web, "open_answerer", lambda settings: object())
+    monkeypatch.setattr(web, "FRONTEND_DIST", tmp_path / "not-built")
+
+    with pytest.raises(SystemExit) as exit_info:
+        web.main(["--no-browser"])
+    assert "npm run build" in str(exit_info.value.code)
 
 
 def test_search_on_an_empty_index_says_how_to_build_it(monkeypatch, tmp_path):

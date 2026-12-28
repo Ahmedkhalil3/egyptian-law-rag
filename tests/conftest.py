@@ -104,17 +104,28 @@ class _FakeEmbeddings:
 
 
 class FakeChat:
-    """Pretends to be the chat side of the OpenAI client, answering in the fixed structure."""
+    """Pretends to be the chat side of the OpenAI client, answering in the fixed structure.
 
-    def __init__(self, answer: dict | None = None, refusal: str | None = None) -> None:
+    ``answer`` is returned for every requested structure, unless ``by_schema`` has an
+    entry for it: a turn of a conversation asks for two different structures.
+    """
+
+    def __init__(
+        self,
+        answer: dict | None = None,
+        by_schema: dict[type, dict] | None = None,
+        refusal: str | None = None,
+    ) -> None:
         self.answer = answer if answer is not None else _FOUND
+        self.by_schema = by_schema or {}
         self.refusal = refusal
         self.requests: list[tuple[str, list[dict], type]] = []
         self.chat = SimpleNamespace(completions=SimpleNamespace(parse=self._parse))
 
     def _parse(self, model: str, messages: list[dict], response_format: type) -> SimpleNamespace:
         self.requests.append((model, messages, response_format))
-        parsed = None if self.refusal else response_format(**self.answer)
+        fields = self.by_schema.get(response_format, self.answer)
+        parsed = None if self.refusal else response_format(**fields)
         message = SimpleNamespace(parsed=parsed, refusal=self.refusal)
         return SimpleNamespace(
             choices=[SimpleNamespace(message=message)],

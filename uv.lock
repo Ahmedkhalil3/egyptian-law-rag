@@ -633,6 +633,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "chromadb" },
+    { name = "fastapi" },
     { name = "gradio" },
     { name = "markdown-it-py" },
     { name = "numpy" },
@@ -641,6 +642,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pypdfium2" },
     { name = "requests" },
+    { name = "uvicorn" },
 ]
 
 [package.dev-dependencies]
@@ -652,6 +654,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "chromadb", specifier = ">=1.5.9" },
+    { name = "fastapi", specifier = ">=0.169.1" },
     { name = "gradio", specifier = ">=6.34.0" },
     { name = "markdown-it-py", specifier = ">=4.4.0" },
     { name = "numpy", specifier = ">=2.5.5" },
@@ -660,6 +663,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "pypdfium2", specifier = ">=4.30" },
     { name = "requests", specifier = ">=2.32" },
+    { name = "uvicorn", specifier = ">=0.58.0" },
 ]
 
 [package.metadata.requires-dev]

@@ -21,6 +21,10 @@ VECTOR_DB_DIR = DATA_DIR / "vector_db"
 # Where the commands write their results as pages that show Arabic properly.
 SEARCH_PAGE = DATA_DIR / "last_search.html"
 ANSWER_PAGE = DATA_DIR / "last_answer.html"
+# The conversations of the chat interface, one file each.
+CONVERSATIONS_DIR = DATA_DIR / "conversations"
+# Where the React front end is built to; the server shows the interface from there.
+FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 
 class MissingApiKeyError(RuntimeError):

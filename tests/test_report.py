@@ -1,7 +1,7 @@
 """The pages the commands write, and the answer command from the terminal."""
 
 from egyptian_law_rag import answer, report, search
-from egyptian_law_rag.answering import Answerer, Response
+from egyptian_law_rag.answering import Answerer, Response, Usage
 from egyptian_law_rag.config import Settings
 from egyptian_law_rag.index import fill_store
 from egyptian_law_rag.retrieval import Retriever, SearchResult
@@ -26,9 +26,7 @@ def a_response(sources: list[SearchResult], **overrides) -> Response:
         found=True,
         sources=sources,
         messages=[{"role": "system", "content": "Rules"}, {"role": "user", "content": "Question"}],
-        model="gpt-6-luna",
-        prompt_tokens=1234,
-        completion_tokens=56,
+        usage=Usage(model="gpt-6-luna", prompt_tokens=1234, completion_tokens=56),
     )
     fields.update(overrides)
     return Response(**fields)
@@ -87,6 +85,12 @@ def test_the_shared_styles_are_plain_css():
     for selector in (".law-card", ".law-score", ".law-badge", ".law-answer"):
         rule = report.CARD_CSS.split(selector + " {", maxsplit=1)[1].split("}", maxsplit=1)[0]
         assert ":" in rule, f"{selector} has no declarations"
+
+
+def test_a_page_can_add_styles_of_its_own_after_the_shared_ones():
+    text = report.page("سؤال", "<p>نص</p>", css=".own { color: red; }")
+
+    assert text.index(report.CARD_CSS) < text.index(".own { color: red; }") < text.index("</style>")
 
 
 def test_search_writes_a_page_and_opens_it_only_for_a_person(

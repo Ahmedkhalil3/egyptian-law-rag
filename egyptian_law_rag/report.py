@@ -68,7 +68,7 @@ _PAGE = """<!doctype html>
          border: 1px solid #dedbd4; border-radius: 8px; padding: 1rem;
          font-size: 0.85rem; line-height: 1.7; color: #1f2328; }}
   footer {{ color: #57606a; font-size: 0.85rem; margin-top: 2rem; }}
-{card_css}</style>
+{card_css}{css}</style>
 </head>
 <body>
 <h1>{heading}</h1>
@@ -100,7 +100,7 @@ def search_page(query: str, results: list[SearchResult]) -> str:
         )
     else:
         summary = "لا توجد نتائج. ابنِ الفهرس أولًا بأمر: uv run python -m egyptian_law_rag.index"
-    return _page(heading, f'<p class="law-line">{summary}</p>' + cards(results))
+    return page(heading, f'<p class="law-line">{summary}</p>' + cards(results))
 
 
 def answer_html(answer: str, *, missing: bool = False) -> str:
@@ -124,11 +124,13 @@ def answer_page(question: str, response: Response) -> str:
         + cards(response.sources)
         + _prompt(response.messages)
     )
-    return _page(heading, body)
+    return page(heading, body)
 
 
-def _page(heading: str, body: str) -> str:
-    return _PAGE.format(title=heading, heading=heading, body=body, card_css=CARD_CSS)
+def page(heading: str, body: str, css: str = "") -> str:
+    """A whole page, in Arabic and reading from the right, with the shared styles and
+    whatever extra styles ``css`` adds for what this page alone shows."""
+    return _PAGE.format(title=heading, heading=heading, body=body, card_css=CARD_CSS, css=css)
 
 
 def cards(results: list[SearchResult]) -> str:
