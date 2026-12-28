@@ -187,7 +187,6 @@ def summary(tests: list[Question]) -> dict[Category, dict[Language, int]]:
 _REVIEW_CSS = """
 .law-question { font-size: 1.05rem; margin: 0.35rem 0; }
 .law-label { margin-inline: 0 0.5rem; }
-.law-card details { margin-top: 0.6rem; }
 """
 
 # How each language is named on the page, and which way it reads.
@@ -206,11 +205,6 @@ _QUESTION = (
     '<p class="law-question" dir="{direction}">'
     '<span class="law-badge law-label">{label}</span>{question}</p>'
 )
-
-_SOURCE = """<details><summary class="law-latin">{citation_en}</summary>
-<div>{citation_ar}</div>
-<p>{text}</p>
-<a href="{url}">افتح المادة في مصدرها</a></details>"""
 
 
 def review_page(tests: list[Question], split: dict[str, str], chunks: list[Chunk]) -> str:
@@ -287,15 +281,7 @@ def _law_name(law_id: str, laws: dict[str, Chunk]) -> str:
 def _source(article: str, known: dict[str, Chunk]) -> str:
     """An article to cite, closed: its English citation shows, and the text waits to be opened."""
     chunk = known.get(article)
-    if chunk is None:
-        # The dataset was not built, or it names an article that is not there.
-        return f'<details><summary class="law-latin">{html.escape(article)}</summary></details>'
-    return _SOURCE.format(
-        citation_en=html.escape(chunk.citation_en),
-        citation_ar=html.escape(chunk.citation_ar),
-        text=html.escape(chunk.text),
-        url=html.escape(chunk.url, quote=True),
-    )
+    return report.article_details(chunk, chunk.citation_en if chunk else article)
 
 
 def main(argv: list[str] | None = None) -> None:

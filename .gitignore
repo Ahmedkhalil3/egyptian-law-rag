@@ -21,6 +21,12 @@ data/last_*.html
 # The conversations of the chat interface are the user's own
 data/conversations/
 
+# The page of a run is written again from the run by the evaluate command
+data/evaluation/runs/*.html
+
+# A file is written whole through a temporary one
+*.tmp
+
 # Front end: its installed packages, and the page that "npm run build" makes again
 frontend/node_modules/
 frontend/dist/

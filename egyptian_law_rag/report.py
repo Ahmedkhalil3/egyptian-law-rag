@@ -15,8 +15,11 @@ from pathlib import Path
 
 from markdown_it import MarkdownIt
 
+from egyptian_law_rag import scoring
 from egyptian_law_rag.answering import Response
+from egyptian_law_rag.chunks import Chunk
 from egyptian_law_rag.retrieval import SearchResult
+from egyptian_law_rag.runs import Record
 
 # How the status of a law reads in Arabic, on the small label next to a result.
 _STATUS_AR = {"in_force": "ساري", "repealed": "ملغى", "superseded": "مستبدل"}
@@ -48,6 +51,8 @@ CARD_CSS = """
 .law-badge { display: inline-block; border: 1px solid #c9c6bd; border-radius: 999px;
              padding: 0 0.6rem; font-size: 0.85rem; color: #57606a;
              margin-inline-start: 0.5rem; vertical-align: middle; }
+.law-card details { margin-top: 0.6rem; }
+.law-card summary { cursor: pointer; }
 """
 
 _PAGE = """<!doctype html>
@@ -152,6 +157,30 @@ def _card(result: SearchResult) -> str:
     )
 
 
+# An article, closed until it is asked for.
+_ARTICLE = """<details><summary class="law-latin">{heading}{marks}</summary>
+<div>{citation_ar}</div>
+<p>{text}</p>
+<a href="{url}">افتح المادة في مصدرها</a></details>"""
+
+
+def article_details(chunk: Chunk | None, heading: str, marks: str = "") -> str:
+    """An article, closed: ``heading`` is what shows, and its citation and text wait to be
+    opened. ``marks`` is HTML put after the heading, built by the caller from its own labels.
+    Without the article itself, only the heading and the marks show."""
+    if chunk is None:
+        return (
+            f'<details><summary class="law-latin">{html.escape(heading)}{marks}</summary></details>'
+        )
+    return _ARTICLE.format(
+        heading=html.escape(heading),
+        marks=marks,
+        citation_ar=html.escape(chunk.citation_ar),
+        text=html.escape(chunk.text),
+        url=html.escape(chunk.url, quote=True),
+    )
+
+
 def _prompt(messages: list[dict]) -> str:
     shown = "".join(f"<pre>{html.escape(message['content'])}</pre>" for message in messages)
     return f"<details><summary>ما أُرسل إلى النموذج بالضبط</summary>{shown}</details>"
@@ -181,3 +210,197 @@ def a_person_is_reading() -> bool:
 def open_page(path: Path) -> bool:
     """Show the page in the default browser."""
     return webbrowser.open(path.resolve().as_uri())
+
+
+# ------------------------------------------------------------ the page of a run
+
+# What the page of a run shows that no other page does: the checks a question passed or
+# failed, as small labels, and the tables of its scores.
+_RUN_CSS = """
+.law-check { display: inline-block; border: 1px solid #c9c6bd; border-radius: 999px;
+             padding: 0 0.6rem; margin: 0.15rem 0; margin-inline-end: 0.4rem; font-size: 0.85rem;
+             color: #57606a; direction: ltr; unicode-bidi: isolate; }
+.law-check.good { color: #15803d; border-color: #15803d; }
+.law-check.bad { color: #b42318; border-color: #b42318; }
+.law-table { border-collapse: collapse; font-size: 0.88rem; direction: ltr;
+             margin: 0.6rem 0 1.2rem; }
+.law-table th, .law-table td { padding: 0.15rem 0.7rem; border-bottom: 1px solid #dedbd4;
+                               text-align: start; white-space: nowrap; }
+.law-table th { color: #57606a; font-weight: 600; }
+.law-scroll { overflow-x: auto; }
+"""
+
+_RUN_CARD = """<article class="law-card">
+<div class="law-latin law-line">#{number} &middot; {category} &middot; {language}
+ &middot; {id}</div>
+<p class="law-question" dir="{direction}">{question}</p>
+<div>{checks}</div>
+{answer}
+{expected}
+<div class="law-line law-latin">What the search found, best first:</div>
+{hits}
+<div class="law-latin law-line">{cost}</div>
+</article>"""
+
+_NO_ANSWER = "A correct answer says that the law does not cover this, and cites nothing."
+_SEARCH_ONLY = (
+    '<p class="law-line law-latin">This run only searched: the model was not asked to answer.</p>'
+)
+
+
+def evaluation_page(
+    records: list[Record], status: dict[str, str], chunks: dict[str, Chunk], name: str
+) -> str:
+    """The page of a run: its scores, then every question with the answer, what a correct
+    answer has to say and what the search found. Questions with a failed check come first.
+
+    ``status`` says for every article whether its law is in force, and ``chunks`` holds the
+    articles by id; both come from the dataset. ``name`` is the name of the run.
+    """
+    # The name of the run stands in this English line, not in the Arabic title: there the
+    # text direction would reverse its parts.
+    intro = (
+        f'<p class="law-latin law-line">Run {html.escape(name)}. {len(records)} questions: '
+        f"{scoring.outcome(records)}. Questions with a failed check come first.</p>"
+    )
+    tables = "".join(
+        f'<h2 class="section law-latin">{title}</h2>'
+        + table_html(scoring.table(records, status, group))
+        for group, title in (("language", "By language"), ("category", "By kind"))
+    )
+    scored = [(record, scoring.score(record, status)) for record in records]
+    wrong = [pair for pair in scored if _went_wrong(pair)]
+    rest = [pair for pair in scored if not _went_wrong(pair)]
+    cards = "".join(
+        _run_card(number, record, scores, status, chunks)
+        for number, (record, scores) in enumerate(wrong + rest, start=1)
+    )
+    return page("تقييم مجموعة الاختبار", intro + tables + cards, css=_RUN_CSS)
+
+
+def _went_wrong(pair: tuple[Record, scoring.Scores]) -> bool:
+    """Whether a question failed with an error, or one of the checks that can be made."""
+    record, scores = pair
+    return bool(record.error) or (scores.answered and not scores.every_check)
+
+
+def table_html(of: scoring.Table) -> str:
+    """A table of scores, as it is shown on a page."""
+    head = "<tr><th></th>" + "".join(f"<th>{html.escape(name)}</th>" for name in of.columns)
+    body = "".join(
+        f"<tr><td>{html.escape(name)}</td>"
+        + "".join(f"<td>{cell}</td>" for cell in scoring.cells(name, values))
+        + "</tr>"
+        for name, values in of.rows
+    )
+    # The table scrolls on its own on a narrow screen, instead of widening the page.
+    return f'<div class="law-scroll"><table class="law-table">{head}</tr>{body}</table></div>'
+
+
+def _run_card(
+    number: int,
+    record: Record,
+    scores: scoring.Scores,
+    status: dict[str, str],
+    chunks: dict[str, Chunk],
+) -> str:
+    gold, cited = set(record.gold), set(record.cited)
+    hits = "".join(
+        article_details(
+            chunks.get(article),
+            f"#{rank} {chunks[article].citation_en if article in chunks else article}"
+            f"  ({similarity:.2f})",
+            _marks(article, gold, cited, status),
+        )
+        for rank, (article, similarity) in enumerate(
+            zip(record.retrieved, record.scores, strict=True), start=1
+        )
+    )
+    if record.answered:
+        answer = answer_html(record.answer, missing=not record.found)
+        expected = (
+            f'<div class="law-latin law-line">A correct answer says: '
+            f"{html.escape(record.expected)}</div>"
+        )
+        if not gold:
+            expected = f'<div class="law-latin law-line">{_NO_ANSWER}</div>'
+        cost = (
+            f"Tokens: {record.prompt_tokens:,} in, {record.completion_tokens:,} out. "
+            f"{record.seconds:.1f} s. Model: {html.escape(record.model)}"
+        )
+    else:
+        # A question that was only searched says so; one that failed has nothing to show.
+        answer, expected, cost = (_SEARCH_ONLY if record.searched else ""), "", ""
+    return _RUN_CARD.format(
+        number=number,
+        category=record.category,
+        language=record.language,
+        id=html.escape(record.id),
+        direction="ltr" if record.language == "en" else "rtl",
+        question=html.escape(record.question),
+        checks=_checks(record, scores),
+        answer=answer,
+        expected=expected,
+        hits=hits,
+        cost=cost,
+    )
+
+
+def _marks(article: str, gold: set[str], cited: set[str], status: dict[str, str]) -> str:
+    """The labels after an article of the search: whether it is one of the right ones, whether
+    the answer relied on it, and whether its law is still in force."""
+    marks = ""
+    if article in gold:
+        marks += '<span class="law-badge">right article</span>'
+    if article in cited:
+        marks += '<span class="law-badge">cited</span>'
+    if status.get(article, "in_force") != "in_force":
+        marks += '<span class="law-badge">law not in force</span>'
+    return marks
+
+
+def _chip(text: str, good: bool | None = None) -> str:
+    """One check as a label: plain, green when passed, red when failed."""
+    tone = "" if good is None else " good" if good else " bad"
+    return f'<span class="law-check{tone}">{html.escape(text)}</span>'
+
+
+def _checks(record: Record, scores: scoring.Scores) -> str:
+    """The checks of one question as labels, in the order they were made."""
+    if record.pending:
+        return _chip("not run yet")
+    if record.error:
+        return _chip(f"FAILED: {record.error}", good=False)
+    chips = ""
+    ranks = [
+        rank for rank, article in enumerate(record.retrieved, start=1) if article in record.gold
+    ]
+    if scores.answerable:
+        if scores.all_found:
+            shown = "search: every right article found, at #" + ", ".join(map(str, ranks))
+            chips += _chip(shown, good=True)
+        else:
+            found = f"search: {len(ranks)} of {len(record.gold)} right articles found"
+            chips += _chip(found if ranks else "search: no right article found", good=False)
+    if not record.answered:
+        return chips + _chip("search only")
+    if scores.answerable:
+        found = "found" if record.found else "said not found, where the law has the answer"
+        chips += _chip(found, good=record.found is True)
+        if scores.all_cited:
+            chips += _chip("every right article cited", good=True)
+        else:
+            right = len(set(record.gold) & set(record.cited))
+            chips += _chip(f"cited {right} of {len(record.gold)} right articles", good=False)
+    else:
+        refused = record.found is False
+        chips += _chip(
+            "said the law has no answer" if refused else "gave an answer, where the law has none",
+            good=refused,
+        )
+    if scores.old_law_cited:
+        chips += _chip("cited an article of a law not in force", good=False)
+    if scores.forbidden_cited:
+        chips += _chip("cited a law it must not", good=False)
+    chips += _chip("right language, by its letters", good=scores.right_script is True)
+    return chips

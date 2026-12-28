@@ -1,10 +1,11 @@
 """The pages the commands write, and the answer command from the terminal."""
 
-from egyptian_law_rag import answer, report, search
+from egyptian_law_rag import answer, report, scoring, search
 from egyptian_law_rag.answering import Answerer, Response, Usage
 from egyptian_law_rag.config import Settings
 from egyptian_law_rag.index import fill_store
 from egyptian_law_rag.retrieval import Retriever, SearchResult
+from egyptian_law_rag.runs import Record
 from egyptian_law_rag.vector_store import VectorStore
 
 LEAVE = dict(
@@ -222,3 +223,148 @@ def test_the_answer_command_answers_writes_a_page_and_prints_a_summary(
     assert "Articles given: 2. Articles cited: 1" in out
     assert "#1  Labour Law No. 14 of 2025, Article 47" in out
     assert opened == []
+
+
+# --- the page of a run -----------------------------------------------------------------
+
+
+def a_record(**fields) -> Record:
+    """The record of one answered question that got everything right."""
+    values = dict(
+        id="a:en",
+        base="a",
+        language="en",
+        category="fact",
+        question="What?",
+        gold=[LEAVE["id"]],
+        expected="Twenty-one days.",
+        retrieved=[LEAVE["id"]],
+        scores=[0.8],
+        found=True,
+        answer="Twenty-one days (Article 47).",
+        cited=[LEAVE["id"]],
+        model="m",
+        prompt_tokens=10,
+        completion_tokens=2,
+        seconds=0.5,
+        pending=False,
+    )
+    values.update(fields)
+    return Record(**values)
+
+
+def test_the_run_page_shows_each_answer_with_what_it_should_say_and_what_was_found(make_chunk):
+    chunk = make_chunk(**LEAVE)
+
+    page = report.evaluation_page([a_record()], {}, {chunk.id: chunk}, "2026-01-01-dev")
+
+    # The name of the run stands in an English line: in the Arabic title its parts would reverse.
+    assert "<title>تقييم مجموعة الاختبار</title>" in page
+    assert "Run 2026-01-01-dev. 1 questions: 1 answered, 0 failed." in page
+    assert '<p class="law-question" dir="ltr">What?</p>' in page
+    assert "Twenty-one days (Article 47)." in page
+    assert "A correct answer says: Twenty-one days." in page
+    assert f"#1 {chunk.citation_en}  (0.80)" in page
+    assert (
+        '<span class="law-badge">right article</span><span class="law-badge">cited</span>' in page
+    )
+    assert "every right article cited" in page
+    assert "By language" in page and "By kind" in page
+    assert "Tokens: 10 in, 2 out. 0.5 s. Model: m" in page
+
+
+def test_what_went_wrong_comes_first_on_the_page():
+    good = a_record(id="good:en", base="good")
+    bad = a_record(id="bad:en", base="bad", found=False, cited=[], answer="Not here.")
+
+    page = report.evaluation_page([good, bad], {}, {}, "run")
+
+    assert page.index("bad:en") < page.index("good:en")
+    assert "said not found, where the law has the answer" in page
+
+
+def test_an_article_that_is_not_at_hand_is_shown_by_its_id_and_its_marks():
+    page = report.evaluation_page([a_record()], {}, {}, "run")
+
+    assert f"#1 {LEAVE['id']}  (0.80)" in page
+    assert (
+        '<span class="law-badge">right article</span><span class="law-badge">cited</span>' in page
+    )
+
+
+def test_a_run_that_only_searched_and_one_that_stopped_say_so_on_the_page():
+    searched = a_record(found=None, answer="", cited=[])
+    failed = a_record(id="failed:en", base="failed", pending=False, error="APIError: quota")
+    later = a_record(id="later:en", base="later", pending=True)
+
+    page = report.evaluation_page([searched, failed, later], {}, {}, "run")
+
+    assert "Run run. 3 questions: 0 answered, 1 searched only, 1 failed, 1 not run yet." in page
+    assert "This run only searched: the model was not asked to answer." in page
+    assert "FAILED: APIError: quota" in page
+    assert "not run yet" in page
+
+
+def test_a_question_the_law_does_not_answer_says_what_a_correct_answer_does():
+    guessed = a_record(gold=[], category="unanswerable", found=True, cited=[])
+    refused = a_record(
+        id="b:ar",
+        base="b",
+        language="ar",
+        gold=[],
+        category="unanswerable",
+        found=False,
+        cited=[],
+        answer="لا يوجد.",
+    )
+
+    page = report.evaluation_page([guessed, refused], {}, {}, "run")
+
+    assert "A correct answer says that the law does not cover this, and cites nothing." in page
+    assert "gave an answer, where the law has none" in page
+    assert "said the law has no answer" in page
+
+
+def test_the_page_shows_an_answer_as_text_and_an_error_as_it_is(make_chunk):
+    chunk = make_chunk()
+    page = report.evaluation_page(
+        [a_record(answer='<script>alert("x")</script>')], {}, {chunk.id: chunk}, "run"
+    )
+    assert "<script>" not in page
+
+    failed = a_record(id="f:en", base="f", pending=False, error='<quota> "reached"')
+    page = report.evaluation_page([failed], {}, {}, "run")
+    assert "FAILED: &lt;quota&gt; &quot;reached&quot;" in page
+
+
+def test_an_article_shows_its_heading_and_keeps_its_text_closed_until_opened(make_chunk):
+    chunk = make_chunk(text="<المادة> & غيره")
+
+    block = report.article_details(chunk, "#1 Labour Law", '<span class="law-badge">cited</span>')
+
+    assert block.startswith(
+        '<details><summary class="law-latin">#1 Labour Law'
+        '<span class="law-badge">cited</span></summary>'
+    )
+    assert chunk.citation_ar in block
+    assert f'href="{chunk.url}"' in block
+    assert "&lt;المادة&gt; &amp; غيره" in block
+    assert "<المادة>" not in block
+
+
+def test_an_article_that_is_not_at_hand_shows_only_its_heading():
+    block = report.article_details(None, "#1 nowhere/1")
+
+    assert block == '<details><summary class="law-latin">#1 nowhere/1</summary></details>'
+
+
+def test_outcome_adds_up_to_every_question():
+    records = [
+        a_record(),
+        a_record(id="b:en", base="b", found=None, answer="", cited=[]),
+        a_record(id="c:en", base="c", pending=False, error="APIError: quota"),
+        a_record(id="d:en", base="d", pending=True),
+    ]
+
+    assert scoring.outcome(records) == "1 answered, 1 searched only, 1 failed, 1 not run yet"
+    assert scoring.outcome([a_record()]) == "1 answered, 0 failed"

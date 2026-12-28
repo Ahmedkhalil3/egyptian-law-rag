@@ -5,7 +5,8 @@ English or Arabic, cites the exact article it relied on, and knows which version
 applied on a given date. Every change to the pipeline is scored against a fixed test set.
 
 **Status: work in progress. Steps 1 to 3 are done: the data layer, search, answering with
-citations, a chat interface (React), and a fixed test set. Measuring the baseline is next.**
+citations, a chat interface (React), and a fixed test set. Step 4, measuring, has its command;
+the baseline has not been run yet.**
 
 > This is a study project, not legal advice, and it is not affiliated with any Egyptian
 > government body. The Official Gazette (الجريدة الرسمية) is the authoritative text. Always
@@ -34,7 +35,7 @@ citations, a chat interface (React), and a fixed test set. Measuring the baselin
 | 1 | Data: law registry, source loaders, article splitter, quality report | done |
 | 2 | Baseline: embed, store, retrieve, answer with citations, chat interface | done |
 | 3 | Test set: 53 questions in English, formal Arabic and Egyptian Arabic, each with the articles a correct answer must cite | done |
-| 4 | Measure the baseline: retrieval scores, judge scores, citation accuracy | next |
+| 4 | Measure the baseline: retrieval scores, judge scores, citation accuracy | command written; the judge and the first run are next |
 | 5 | Improve one change at a time and re-measure (chunking, hybrid search, reranking, query rewriting) | |
 | 6 | Deployed demo and final write-up | |
 
@@ -87,6 +88,7 @@ uv run python -m egyptian_law_rag.index                       # embed the articl
 uv run python -m egyptian_law_rag.search "إجازة سنوية"         # find articles, without answering yet
 uv run python -m egyptian_law_rag.answer "كم يوم الإجازة السنوية؟"   # answer from the articles found
 uv run python -m egyptian_law_rag.testset                        # check the test set and show it on a page
+uv run python -m egyptian_law_rag.evaluate --limit 6             # a few questions through the system, scored
 uv run python -m egyptian_law_rag.app                            # a one-question page (Gradio)
 uv run python -m egyptian_law_rag.web                            # the chat interface, on http://127.0.0.1:8000
 ```
@@ -219,6 +221,55 @@ The files are `data/evaluation/tests.jsonl` (one question per line) and
 the set has been measured, it stays as it is: a changed question would make the old numbers
 mean something else.
 
+## Step 4: measure
+
+The `evaluate` command asks the system every question of one side of the split, keeps what came
+out, and scores it.
+
+```bash
+uv run python -m egyptian_law_rag.evaluate --limit 6     # a few questions first: time and tokens
+uv run python -m egyptian_law_rag.evaluate                # the dev side: 108 questions
+uv run python -m egyptian_law_rag.evaluate --search-only  # the search alone, with no chat calls
+```
+
+- **Nothing paid for is lost.** A run is a file under `data/evaluation/runs/`, one line per
+  question, written again after every question. Control + C stops it, and `--resume FILE`
+  finishes it. A question that fails (quota, network) is marked, not lost, and does not stop
+  the run.
+- **The exam side is touched only at the milestones.** The default is the dev side.
+  `--side exam` is for the baseline and for the final measurement: an improvement chosen by
+  looking at the exam is no longer measured by it.
+- **Scoring is a plain calculation on the saved file.** No model is called, so scoring a run
+  again (`--show FILE`) is free, and a change to the scoring can be tried on old runs.
+
+| Row of the table | What it asks |
+| --- | --- |
+| every check passed | all the checks below together, for one question |
+| answer found when the law has it | the model did not say "not found" where the law answers |
+| said the law has no answer, when it has none | it refused on the ten unanswerable questions instead of guessing |
+| right article in the search (recall@k) | the share of the right articles that the search returned |
+| every right article in the search | the same, required in full: for answers spread over several articles |
+| first right article high in the list (MRR) | 1 divided by the position of the first right article, averaged; 1.0 means always first |
+| right article cited, every right article cited | the answer relied on the articles it had to |
+| article of a law not in force, cited | an answer built on a repealed law (lower is better) |
+| law it must not cite, cited | for the questions about a date (lower is better) |
+| answer in the letters of its language | Arabic letters for a question in Arabic, Latin for English. It cannot tell formal Arabic from Egyptian Arabic. |
+| tokens per answer, seconds per answer | the cost |
+
+- **A page sits next to the run** (`data/evaluation/runs/<run>.html`) with every question: the
+  answer, what a correct answer has to say, and what the search found, with the right articles
+  marked. Questions with a failed check come first. This is where to read *why* a number is
+  what it is.
+
+The tables are shown by language and by kind, so a weakness shows up where it is: for
+example a recall that is high in English and low in Egyptian Arabic is a search problem, not
+an answering problem.
+
+What this cannot decide yet is whether an answer *says* the right thing: an answer can cite
+the right article and still be wrong. That is the judge, the next piece: the model grades each
+answer against the expected one, and its grades are compared with labels made by hand before
+they are trusted.
+
 ## Layout
 
 ```
@@ -246,10 +297,14 @@ egyptian_law_rag/
   chat.py                  one turn of a conversation: rewrite, search, answer
   web.py                   the server behind the chat interface
   testset.py               the test set: how it is loaded, checked and shown on a page
+  evaluate.py              the command that runs the set through the system and scores it
+  runs.py                  what a run kept: one record per question, saved after each one
+  scoring.py               the scores, as a plain calculation on a saved run
 frontend/                  the chat page: React and TypeScript, built with Vite
-tests/                     166 tests; all run offline, without an API key
+tests/                     210 tests; all run offline, without an API key
 data/processed/            the built dataset and its quality report
 data/evaluation/           the test set: the questions, and the split into tuning and exam
+data/evaluation/runs/      one file per run of the set: what the system answered for each question
 ```
 
 ## Sources and licensing
