@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Stage } from "./api";
 import { Composer, MessageList, Sidebar } from "./components/Chat";
-import { MenuIcon, MoonIcon, SunIcon } from "./components/Icons";
-import { useLanguage, useTheme } from "./hooks";
+import { MoonIcon, SidebarIcon, SunIcon } from "./components/Icons";
+import { WIDE_SCREEN, useLanguage, useSidebar, useTheme } from "./hooks";
 import { dictionaries } from "./i18n";
 import { titleOf } from "./text";
 import type { Conversation, ConversationSummary, Message } from "./types";
@@ -27,7 +27,8 @@ export default function App() {
   const [writing, setWriting] = useState<{ stage: Stage; text: string } | null>(null);
   // The message is what went wrong; "text" is the message that was not sent, if any.
   const [failure, setFailure] = useState<{ message: string; text: string } | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  // The list of chats: shown or hidden, remembered from one visit to the next.
+  const [sidebarOpen, toggleSidebar, setSidebarOpen] = useSidebar();
 
   // Changes whenever the user opens or starts another conversation. A reply that arrives
   // after the user has moved on must not land in the conversation now on screen.
@@ -40,6 +41,27 @@ export default function App() {
   useEffect(() => {
     refreshList().catch(() => setConversations([]));
   }, [refreshList]);
+
+  // Control + B (Command + B on a Mac) shows or hides the list of chats, as in most chat
+  // apps. Escape hides it where it lies over the conversation, on a phone.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === "b" && (event.ctrlKey || event.metaKey) && !event.altKey) {
+        event.preventDefault();
+        toggleSidebar();
+      } else if (event.key === "Escape" && sidebarOpen && !window.matchMedia(WIDE_SCREEN).matches) {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sidebarOpen, toggleSidebar, setSidebarOpen]);
+
+  // On a phone the list lies over the conversation, so it goes away once a chat is chosen
+  // or the rest of the page is touched. On a wide screen it stays until it is hidden.
+  const dismissSidebar = () => {
+    if (!window.matchMedia(WIDE_SCREEN).matches) setSidebarOpen(false);
+  };
 
   const show = (conversation: Conversation) => {
     view.current += 1;
@@ -125,28 +147,35 @@ export default function App() {
     }
   };
 
+  // The name of the shortcut is written in the tooltip, the way the user's system writes it.
+  const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘B" : "Ctrl+B";
+  const sidebarLabel = sidebarOpen ? strings.hideSidebar : strings.showSidebar;
+
   return (
-    <div className="app">
+    <div className={`app${sidebarOpen ? "" : " sidebar-closed"}`}>
       <Sidebar
         conversations={conversations}
         currentId={current.id}
-        open={menuOpen}
+        open={sidebarOpen}
         strings={strings}
         language={language}
         onNew={() => show(NEW_CHAT)}
         onOpen={openConversation}
         onDelete={deleteConversation}
-        onClose={() => setMenuOpen(false)}
+        onClose={dismissSidebar}
       />
 
       <main className="chat">
         <header>
           <button
             className="icon-button menu-button"
-            aria-label={strings.menu}
-            onClick={() => setMenuOpen(true)}
+            aria-label={sidebarLabel}
+            title={`${sidebarLabel} (${shortcut})`}
+            aria-controls="sidebar"
+            aria-expanded={sidebarOpen}
+            onClick={toggleSidebar}
           >
-            <MenuIcon />
+            <SidebarIcon />
           </button>
           <span className="title" title={current.title}>
             {current.title || strings.appName}

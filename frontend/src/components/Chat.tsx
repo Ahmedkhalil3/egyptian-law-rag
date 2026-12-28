@@ -37,7 +37,13 @@ export function Sidebar({
       {open && (
         <button className="scrim" aria-label={strings.closeMenu} onClick={onClose} />
       )}
-      <aside className={`sidebar${open ? " open" : ""}`} aria-label={strings.recent}>
+      <aside
+        id="sidebar"
+        className={`sidebar${open ? " open" : ""}`}
+        aria-label={strings.recent}
+        // Hidden, the list is also out of reach of the keyboard and of screen readers.
+        inert={!open}
+      >
         <div className="brand">
           <img src="/favicon.svg" alt="" width="38" height="38" />
           <div>

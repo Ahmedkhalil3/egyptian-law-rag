@@ -90,6 +90,19 @@ button {
   height: 100dvh;
 }
 
+/* Hidden on a wide screen, the list of chats leaves the grid altogether, so the
+   conversation becomes the only column. On a phone the rules under "narrow screens"
+   apply instead. */
+@media (min-width: 861px) {
+  .app.sidebar-closed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app.sidebar-closed .sidebar {
+    display: none;
+  }
+}
+
 /* ----------------------------------------------------------------- sidebar */
 
 .sidebar {
@@ -296,8 +309,10 @@ button {
   color: var(--text);
 }
 
-.menu-button {
-  display: none;
+/* The button that shows or hides the list of chats. Its panel is drawn with the list on
+   the left, so it is mirrored where the page reads from the right. */
+[dir="rtl"] .menu-button svg {
+  transform: scaleX(-1);
 }
 
 .messages {
@@ -832,10 +847,6 @@ button {
     z-index: 19;
     border: 0;
     background: rgba(0, 0, 0, 0.4);
-  }
-
-  .menu-button {
-    display: inline-grid;
   }
 
   .suggestions {

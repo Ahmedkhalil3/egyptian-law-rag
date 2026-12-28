@@ -21,10 +21,11 @@ function Icon({ children, ...props }: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function MenuIcon() {
+export function SidebarIcon() {
   return (
     <Icon>
-      <path d="M4 7h16M4 12h16M4 17h16" />
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M9.5 4v16" />
     </Icon>
   );
 }

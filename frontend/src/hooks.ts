@@ -58,3 +58,19 @@ export function useLanguage() {
   );
   return [language, toggle] as const;
 }
+
+/* A screen wide enough to show the list of chats next to the conversation. The same
+   width is written in styles.css, under "narrow screens". */
+export const WIDE_SCREEN = "(min-width: 861px)";
+
+/** Whether the list of chats is shown. The first visit follows the width of the screen:
+ *  shown where there is room for it beside the conversation, hidden on a phone. Later
+ *  visits remember the choice. */
+export function useSidebar() {
+  const [open, setOpen] = useStoredState<boolean>(
+    "sidebar",
+    () => window.matchMedia?.(WIDE_SCREEN)?.matches ?? true,
+  );
+  const toggle = useCallback(() => setOpen((previous) => !previous), [setOpen]);
+  return [open, toggle, setOpen] as const;
+}

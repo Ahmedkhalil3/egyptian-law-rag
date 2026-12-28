@@ -35,7 +35,8 @@ export interface UiStrings {
   error: string;
   retry: string;
   disclaimer: string;
-  menu: string;
+  showSidebar: string;
+  hideSidebar: string;
   closeMenu: string;
   toDark: string;
   toLight: string;
@@ -82,7 +83,8 @@ const ar: UiStrings = {
   error: "الرسالة ما اتبعتش",
   retry: "حاول تاني",
   disclaimer: "مشروع تعليمي وليس استشارة قانونية. راجع النص في مصدره الرسمي.",
-  menu: "فتح القائمة",
+  showSidebar: "إظهار المحادثات",
+  hideSidebar: "إخفاء المحادثات",
   closeMenu: "إغلاق القائمة",
   toDark: "الوضع الليلي",
   toLight: "الوضع النهاري",
@@ -128,7 +130,8 @@ const en: UiStrings = {
   error: "Your message could not be sent",
   retry: "Try again",
   disclaimer: "A study project, not legal advice. Check the text at its official source.",
-  menu: "Open menu",
+  showSidebar: "Show chats",
+  hideSidebar: "Hide chats",
   closeMenu: "Close menu",
   toDark: "Switch to dark mode",
   toLight: "Switch to light mode",
