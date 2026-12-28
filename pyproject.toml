@@ -5,10 +5,24 @@ description = "Bilingual (Arabic/English) RAG assistant over Egyptian legislatio
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "chromadb>=1.5.9",
+    "numpy>=2.5.5",
+    "openai>=3.76.1",
     "pydantic>=2.7",
+    "pydantic-settings>=2.16.4",
     "pypdfium2>=4.30",
     "requests>=2.32",
 ]
+
+# Installing the project as a package lets its commands run from any folder in it:
+#   uv run python -m egyptian_law_rag.index
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# The package sits directly in the project root, not under src/.
+module-root = ""
 
 [dependency-groups]
 dev = [

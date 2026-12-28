@@ -11,7 +11,11 @@ __pycache__/
 # Downloaded pages can be fetched again with the ingest command
 data/raw/
 
-# Built indexes
+# Vectors and indexes are rebuilt by the index command
+data/embeddings/
 data/vector_db/
+
+# Written again by every search
+data/last_search.html
 
 .DS_Store

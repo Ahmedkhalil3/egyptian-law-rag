@@ -4,7 +4,8 @@ A retrieval-augmented generation (RAG) assistant over Egyptian legislation. It a
 English or Arabic, cites the exact article it relied on, and knows which version of a law
 applied on a given date. Every change to the pipeline is scored against a fixed test set.
 
-**Status: work in progress. Step 1 of 6 is done (the data layer). Nothing answers questions yet.**
+**Status: work in progress. Step 1 (the data layer) and the search half of step 2 are done.
+Nothing answers questions yet.**
 
 > This is a study project, not legal advice, and it is not affiliated with any Egyptian
 > government body. The Official Gazette (الجريدة الرسمية) is the authoritative text. Always
@@ -28,7 +29,7 @@ applied on a given date. Every change to the pipeline is scored against a fixed 
 | Step | What | Status |
 | --- | --- | --- |
 | 1 | Data: law registry, source loaders, article splitter, quality report | done |
-| 2 | Baseline: embed, store, retrieve, answer with citations, web interface | next |
+| 2 | Baseline: embed, store, retrieve, answer with citations, web interface | in progress: search works |
 | 3 | Test set: 100+ questions in English, formal Arabic and Egyptian Arabic | |
 | 4 | Measure the baseline: retrieval scores, judge scores, citation accuracy | |
 | 5 | Improve one change at a time and re-measure (chunking, hybrid search, reranking, query rewriting) | |
@@ -78,14 +79,27 @@ Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
 cp .env.example .env      # then put your OpenAI key in it; needed from step 2 on
 uv sync
 uv run pytest
-uv run python -m egyptian_law_rag.ingest
+uv run python -m egyptian_law_rag.ingest                       # build the article dataset
+uv run python -m egyptian_law_rag.index                       # embed the articles (a few cents, once)
+uv run python -m egyptian_law_rag.search "إجازة سنوية"         # find articles, without answering yet
 ```
+
+The index command embeds each article once (about half a million characters, a few cents at
+OpenAI's list price) and keeps the vectors in `data/embeddings/`, so running it again costs
+nothing.
+
+Terminals on a Mac show Arabic with detached letters in the wrong order, so every search also
+writes its results to `data/last_search.html` and opens it in the browser, where the text is
+shown properly. Add `--no-open` to skip the browser. The commands run from any folder in the
+project.
 
 Useful variations:
 
 ```bash
 uv run python -m egyptian_law_rag.ingest --refresh            # download the sources again
 uv run python -m egyptian_law_rag.ingest --law labour-14-2025
+uv run python -m egyptian_law_rag.index --rebuild             # embed everything again
+uv run python -m egyptian_law_rag.search "annual leave" --section work --k 3
 ```
 
 Downloaded sources are cached under `data/raw/` and are not committed. Each parsed article
@@ -105,7 +119,14 @@ egyptian_law_rag/
   ordinals.py              "الرابعة عشرة" -> 14
   articles.py              splits a law into numbered articles
   ingest.py                the command that builds data/processed/articles.jsonl
-tests/                     65 tests for the modules above
+  config.py                settings, read from the environment and from .env
+  chunks.py                one article as the unit of search and of citation
+  embeddings.py            text to vectors (OpenAI), with a cache of vectors on disk
+  vector_store.py          stores chunks and finds the ones nearest to a vector
+  retrieval.py             searches the index for a question
+  index.py, search.py      the two commands
+  report.py                the results as a web page, where Arabic shows properly
+tests/                     95 tests; all run offline, without an API key
 data/processed/            the built dataset and its quality report
 ```
 

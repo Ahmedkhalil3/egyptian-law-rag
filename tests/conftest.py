@@ -1,0 +1,118 @@
+"""Objects shared by the tests.
+
+Everything here works offline: no API key, no network, no cost. The stand-ins
+below pretend to be an embedding model and to be the OpenAI client.
+"""
+
+from types import SimpleNamespace
+
+import pytest
+
+from egyptian_law_rag.chunks import Chunk
+
+
+@pytest.fixture
+def make_chunk():
+    """Build the chunk of an ordinary law article; override any field by name."""
+
+    def _make(**overrides) -> Chunk:
+        fields = dict(
+            id="labour-14-2025/annexed/113",
+            law_id="labour-14-2025",
+            law_title_ar="قانون العمل",
+            law_title_en="Labour Law",
+            law_number=14,
+            law_year=2025,
+            section="work",
+            law_status="in_force",
+            part="annexed",
+            article=113,
+            chapter="الكتاب الثالث: علاقات العمل > الباب الأول: علاقات العمل الفردية",
+            text="لا يجوز لصاحب العمل أن يقتطع من أجر العامل أكثر من عشرة بالمائة.",
+            url="https://ar.wikisource.org/w/index.php?oldid=1",
+            reference="revid 1",
+        )
+        fields.update(overrides)
+        return Chunk(**fields)
+
+    return _make
+
+
+class CountingEmbedder:
+    """Pretends to be an embedding model and remembers every call."""
+
+    name = "counting"
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self.calls.append(list(texts))
+        return [[float(len(text)), 1.0] for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self.embed_documents([text])[0]
+
+
+class WordOverlapEmbedder:
+    """Gives every word its own position, so texts are similar when they share words."""
+
+    name = "word-overlap"
+    size = 512
+
+    def __init__(self) -> None:
+        self._positions: dict[str, int] = {}
+        self.calls = 0
+
+    def _vector(self, text: str) -> list[float]:
+        vector = [0.0] * self.size
+        for word in text.split():
+            position = self._positions.setdefault(word, len(self._positions))
+            vector[position] += 1.0
+        return vector
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self.calls += 1
+        return [self._vector(text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._vector(text)
+
+
+class FakeOpenAI:
+    """Answers embedding requests the way the real API does: in batches, in any order."""
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[list[str], str, dict]] = []
+        self.embeddings = _FakeEmbeddings(self)
+
+
+class _FakeEmbeddings:
+    def __init__(self, client: FakeOpenAI) -> None:
+        self._client = client
+
+    def create(self, input: list[str], model: str, **extra) -> SimpleNamespace:
+        self._client.requests.append((list(input), model, extra))
+        # The vectors come back in reverse order on purpose: the real API does not
+        # promise an order, and the code must not depend on one.
+        data = [
+            SimpleNamespace(index=index, embedding=[float(len(input[index])), 0.5])
+            for index in reversed(range(len(input)))
+        ]
+        tokens = sum(len(text) for text in input)
+        return SimpleNamespace(data=data, usage=SimpleNamespace(prompt_tokens=tokens))
+
+
+@pytest.fixture
+def counting_embedder() -> CountingEmbedder:
+    return CountingEmbedder()
+
+
+@pytest.fixture
+def overlap_embedder() -> WordOverlapEmbedder:
+    return WordOverlapEmbedder()
+
+
+@pytest.fixture
+def fake_openai() -> FakeOpenAI:
+    return FakeOpenAI()
