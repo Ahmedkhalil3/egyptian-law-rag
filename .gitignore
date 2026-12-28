@@ -11,6 +11,9 @@ __pycache__/
 # Downloaded pages can be fetched again with the ingest command
 data/raw/
 
+# Each law's articles, joined into articles.jsonl by the ingest command
+data/processed/laws/
+
 # Vectors and indexes are rebuilt by the index command
 data/embeddings/
 data/vector_db/
@@ -32,3 +35,6 @@ frontend/node_modules/
 frontend/dist/
 
 .DS_Store
+
+# The owner's study material, such as the guide made from this project
+study/
