@@ -4,8 +4,8 @@ A retrieval-augmented generation (RAG) assistant over Egyptian legislation. It a
 English or Arabic, cites the exact article it relied on, and knows which version of a law
 applied on a given date. Every change to the pipeline is scored against a fixed test set.
 
-**Status: work in progress. Steps 1 and 2 are done: the data layer, search, answering with
-citations, and a web interface. The test set is next.**
+**Status: work in progress. Steps 1 to 3 are done: the data layer, search, answering with
+citations, a chat interface (React), and a fixed test set. Measuring the baseline is next.**
 
 > This is a study project, not legal advice, and it is not affiliated with any Egyptian
 > government body. The Official Gazette (الجريدة الرسمية) is the authoritative text. Always
@@ -13,6 +13,9 @@ citations, and a web interface. The test set is next.**
 
 ## What makes it more than "chat with a PDF"
 
+- **A conversation that asks back.** A follow-up is turned into a full question before anything
+  is searched, and when the answer would change with a fact the user has not given, the assistant
+  asks for it instead of guessing.
 - **Citations at the article level.** Every answer names the law, its year and the article, never
   a chunk of an unnamed document.
 - **Date awareness.** Repealed and superseded texts are kept with their dates, so the system can
@@ -29,9 +32,9 @@ citations, and a web interface. The test set is next.**
 | Step | What | Status |
 | --- | --- | --- |
 | 1 | Data: law registry, source loaders, article splitter, quality report | done |
-| 2 | Baseline: embed, store, retrieve, answer with citations, web interface | done |
-| 3 | Test set: 100+ questions in English, formal Arabic and Egyptian Arabic | next |
-| 4 | Measure the baseline: retrieval scores, judge scores, citation accuracy | |
+| 2 | Baseline: embed, store, retrieve, answer with citations, chat interface | done |
+| 3 | Test set: 53 questions in English, formal Arabic and Egyptian Arabic, each with the articles a correct answer must cite | done |
+| 4 | Measure the baseline: retrieval scores, judge scores, citation accuracy | next |
 | 5 | Improve one change at a time and re-measure (chunking, hybrid search, reranking, query rewriting) | |
 | 6 | Deployed demo and final write-up | |
 
@@ -83,17 +86,28 @@ uv run python -m egyptian_law_rag.ingest                       # build the artic
 uv run python -m egyptian_law_rag.index                       # embed the articles (a few cents, once)
 uv run python -m egyptian_law_rag.search "إجازة سنوية"         # find articles, without answering yet
 uv run python -m egyptian_law_rag.answer "كم يوم الإجازة السنوية؟"   # answer from the articles found
-uv run python -m egyptian_law_rag.app                            # the web interface, on a local address
+uv run python -m egyptian_law_rag.testset                        # check the test set and show it on a page
+uv run python -m egyptian_law_rag.app                            # a one-question page (Gradio)
+uv run python -m egyptian_law_rag.web                            # the chat interface, on http://127.0.0.1:8000
+```
+
+The chat page is built once with Node.js (the LTS version from [nodejs.org](https://nodejs.org)):
+
+```bash
+cd frontend
+npm install
+npm run build
 ```
 
 The index command embeds each article once (about half a million characters, a few cents at
 OpenAI's list price) and keeps the vectors in `data/embeddings/`, so running it again costs
 nothing.
 
-Terminals on a Mac show Arabic with detached letters in the wrong order, so the search and
-answer commands also write their results to a page (`data/last_search.html`,
-`data/last_answer.html`) and open it in the browser, where the text is shown properly. Add
-`--no-open` to skip the browser. The commands run from any folder in the project.
+Terminals on a Mac show Arabic with detached letters in the wrong order, so the search, answer
+and test-set commands also write their results to a page (`data/last_search.html`,
+`data/last_answer.html`, `data/last_tests.html`) and open it in the browser, where the text is
+shown properly. Add `--no-open` to skip the browser. The commands run from any folder in the
+project.
 
 ## Step 2: search and answer
 
@@ -119,6 +133,47 @@ answer commands also write their results to a page (`data/last_search.html`,
 
 Stop the interface with Control + C.
 
+## The chat interface
+
+A conversation, not a form. It is a React page (`frontend/`) talking to a small FastAPI server
+(`egyptian_law_rag/web.py`), both in this repository.
+
+```
+دلوقتي أنا مديري رفدني، أعمل إيه؟
+assistant: حسب قانون العمل حقوقك بعد الفصل بتختلف حسب نوع العقد وسنوات الخدمة.
+           فهمني تفاصيل أكتر: كاتب عقد ولا لأ؟ واشتغلت كام سنة؟
+لا، مفيش عقد واشتغلت سنتين
+assistant: (the answer from the articles, with its sources)
+```
+
+Every message goes through three steps:
+
+1. **Rewrite.** A message in a chat is rarely a full question: "لا، مفيش عقد" means nothing on
+   its own. The model turns it, with the conversation so far, into one search query that stands
+   on its own, in formal Arabic or in English.
+2. **Search**, with that query.
+3. **Answer**, with the recent conversation and the found articles. When the answer would change
+   with a fact the user has not given (a written contract, years of service, the reason for a
+   dismissal), the assistant says what the law provides in general and asks for it, in at most
+   two questions. It never asks twice for something the user already said.
+
+What the page has:
+
+- A sidebar of past conversations, which are kept on disk and can be reopened or deleted.
+- Arabic or English for the interface, with the whole page changing direction. Each message
+  takes the direction of its own text, so an English answer reads correctly inside an Arabic
+  conversation.
+- The articles a reply relied on, shown open, with their status and a link to the source.
+- Light and dark themes, and a layout for phone screens.
+- If a message fails, it comes back to the input box with the reason and a way to try again.
+
+Each message makes two calls to the model (the rewrite and the answer), so it costs about twice
+what the `answer` command costs. The reply arrives all at once; showing it word by word is the
+next improvement.
+
+To change the page and see the result as you save, run the server with `--no-browser`, and in
+another terminal `cd frontend && npm run dev`.
+
 Useful variations:
 
 ```bash
@@ -131,6 +186,38 @@ uv run python -m egyptian_law_rag.search "annual leave" --section work --k 3
 Downloaded sources are cached under `data/raw/` and are not committed. Each parsed article
 records where it came from (a Wikisource revision id or the SHA-256 of the PDF), so the dataset
 can be reproduced.
+
+## Step 3: the test set
+
+"The assistant answers well" cannot be checked. A number can. The test set is what makes every
+later change to the system something to measure instead of something to believe.
+
+- **53 base questions, each in three languages:** English, formal Arabic and Egyptian Arabic,
+  which makes 159 questions. The three share everything but the wording, so a difference
+  between their scores is caused by the language, not by the question.
+- **Five kinds of question.** A fact (12), a number (22), an answer spread over several
+  articles (7), a question about which law applied on a date (2), and a question the law does
+  not answer (10), such as the speed limit inside cities. On those, a correct answer says that
+  the law does not cover it instead of guessing.
+- **Every question carries what a correct answer must do:** the articles it must cite, what it
+  has to say, and for the date questions a law it must not present as the law in force.
+- **A third of the questions are an exam.** The base questions were split once, with a fixed
+  seed and within each kind: 36 for tuning ("dev", 108 questions) and 17 kept back ("exam", 51
+  questions). The exam side is never looked at while choosing a change, only to measure.
+- **The questions were written from the articles**, after reading each law's text, not from
+  what the model says about them.
+- **The set checks itself.** `uv run python -m egyptian_law_rag.testset` refuses a set with a
+  duplicate id, a question that cites an article missing from the dataset, a question whose
+  number of citations does not fit its kind, a base question missing a language, or a split
+  that leaves a question out. The test suite runs the same checks on the real set.
+- **A page to read it on.** The same command writes `data/last_tests.html` and opens it: each
+  question in its three languages, what a correct answer has to say, and the articles to cite
+  with their text and a link to the source.
+
+The files are `data/evaluation/tests.jsonl` (one question per line) and
+`data/evaluation/split.json` (which base questions are for tuning and which are the exam). Once
+the set has been measured, it stays as it is: a changed question would make the old numbers
+mean something else.
 
 ## Layout
 
@@ -154,9 +241,15 @@ egyptian_law_rag/
   answering.py             the rules given to the model, and the structure it must answer in
   answer.py                the answer command
   report.py                the results as web pages, where Arabic shows properly
-  app.py                   the web interface
-tests/                     118 tests; all run offline, without an API key
+  app.py                   the one-question page (Gradio)
+  conversations.py         what was said in each chat, kept on disk
+  chat.py                  one turn of a conversation: rewrite, search, answer
+  web.py                   the server behind the chat interface
+  testset.py               the test set: how it is loaded, checked and shown on a page
+frontend/                  the chat page: React and TypeScript, built with Vite
+tests/                     166 tests; all run offline, without an API key
 data/processed/            the built dataset and its quality report
+data/evaluation/           the test set: the questions, and the split into tuning and exam
 ```
 
 ## Sources and licensing
