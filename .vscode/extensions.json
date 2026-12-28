@@ -1,0 +1,9 @@
+{
+  // Recommended extensions for anyone opening this project.
+  // VS Code offers to install them the first time the folder is opened.
+  "recommendations": [
+    "ms-python.python", // Python language support, Pylance and the test runner
+    "charliermarsh.ruff", // the same formatter and linter the command line uses
+    "tamasfe.even-better-toml" // syntax help for laws.toml and pyproject.toml
+  ]
+}

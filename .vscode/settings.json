@@ -1,0 +1,34 @@
+{
+  // Always use this project's own environment, never a global Python.
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+
+  // Ruff formats and fixes the code on every save, the same way
+  // "uv run ruff format" and "uv run ruff check --fix" do on the command line.
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.fixAll.ruff": "explicit",
+      "source.organizeImports.ruff": "explicit"
+    }
+  },
+  // The line where Ruff starts complaining (pyproject.toml: line-length = 100).
+  "editor.rulers": [100],
+
+  // Lets the Testing panel in the sidebar discover and run the tests.
+  "python.testing.pytestEnabled": true,
+  "python.testing.pytestArgs": ["tests"],
+
+  // Keep generated files out of the file tree and out of search.
+  "files.exclude": {
+    "**/.venv": true,
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "**/.ruff_cache": true
+  },
+  // uv.lock is managed by uv; open it read-only so it cannot be edited by accident.
+  "files.readonlyInclude": {
+    "**/uv.lock": true
+  },
+  "python-envs.defaultEnvManager": "ms-python.python:system"
+}
