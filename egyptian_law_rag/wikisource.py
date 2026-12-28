@@ -18,7 +18,7 @@ API_URL = "https://ar.wikisource.org/w/api.php"
 # Wikimedia asks automated clients to identify themselves and give a contact.
 USER_AGENT = (
     "egyptian-law-rag/0.1 (educational RAG project over Egyptian legislation; "
-    "https://github.com/your-username/egyptian-law-rag)"
+    "https://github.com/Ahmedkhalil3/egyptian-law-rag)"
 )
 TIMEOUT_SECONDS = 60
 

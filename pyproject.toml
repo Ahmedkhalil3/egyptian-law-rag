@@ -3,6 +3,7 @@ name = "egyptian-law-rag"
 version = "0.1.0"
 description = "Bilingual (Arabic/English) RAG assistant over Egyptian legislation, with an evaluation suite"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "chromadb>=1.5.9",
