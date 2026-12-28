@@ -187,3 +187,45 @@ def test_quotation_marks_around_the_search_query_are_removed(
     reply = chat.reply(retriever, answerer, conversation_with("سؤال"))
 
     assert reply.search_query == "فصل العامل"
+
+
+def test_a_turn_tells_its_step_and_gives_the_text_while_it_is_written(
+    tmp_path, make_chunk, overlap_embedder, fake_chat
+):
+    retriever, answerer = build(tmp_path, make_chunk, overlap_embedder, fake_chat)
+    fake_chat.piece_size = 5
+    searched_at = []
+
+    def search(query):
+        # How many pieces of the turn had come out when the search was made.
+        searched_at.append(len(events))
+        return Retriever.search(retriever, query)
+
+    retriever.search = search
+    events = []
+    for kind, value in chat.stream_reply(
+        retriever, answerer, conversation_with("دلوقتي أنا مديري رفدني، أعمل إيه؟")
+    ):
+        events.append((kind, value))
+
+    kinds = [kind for kind, _ in events]
+    assert kinds[0] == "stage" and events[0] == ("stage", "searching")
+    assert kinds[1] == "stage" and events[1] == ("stage", "answering")
+    assert kinds[-1] == "reply" and kinds[2:-1] == ["text"] * (len(events) - 3)
+    # The search was made while the first step was the one told, and nothing had come
+    # out between the two steps: the turn goes search, then answer.
+    assert searched_at == [1]
+
+    texts = [value for kind, value in events if kind == "text"]
+    assert all(texts) and "".join(texts) == ANSWER["answer"]
+
+    reply = events[-1][1]
+    assert reply.role == "assistant"
+    assert reply.content == ANSWER["answer"]
+    assert reply.search_query == QUERY["query"]
+    assert [source.id for source in reply.sources] == [DISMISS["id"]]
+    assert (reply.prompt_tokens, reply.completion_tokens) == (2000, 100)
+    # The reply is made, not added: the caller decides.
+    conversation = conversation_with("سؤال")
+    list(chat.stream_reply(retriever, answerer, conversation))
+    assert len(conversation.messages) == 1

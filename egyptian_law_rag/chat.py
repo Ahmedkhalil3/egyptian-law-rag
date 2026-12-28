@@ -12,6 +12,9 @@ its own. So each turn goes in three steps.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from egyptian_law_rag.answering import Answerer, articles_text, cited
@@ -127,22 +130,47 @@ def _transcript(messages: list[Message]) -> str:
 
 
 def reply(retriever: Retriever, answerer: Answerer, conversation: Conversation) -> Message:
-    """Answer the last message of the conversation. The reply is not added to it here."""
+    """Answer the last message of the conversation and wait for the whole reply."""
+    for kind, value in stream_reply(retriever, answerer, conversation):
+        if kind == "reply":
+            return value
+    raise RuntimeError("The turn ended without a reply.")
+
+
+def stream_reply(
+    retriever: Retriever, answerer: Answerer, conversation: Conversation
+) -> Iterator[tuple[str, Any]]:
+    """Like ``reply``, but tells what is going on and gives the text while it is written.
+
+    One turn, given back in order: ``("stage", "searching")``, then once the articles
+    are found ``("stage", "answering")``, then ``("text", new_text)`` for every piece
+    of the reply as it arrives, and at the end ``("reply", message)``. The reply is
+    not added to the conversation here.
+    """
     messages = conversation.messages
+    yield "stage", "searching"
     query, first = answerer.complete(build_rewrite_messages(messages), SearchQuery)
     search_query = query.query.strip().strip('"“”')
     results = retriever.search(search_query)
-    answer, second = answerer.complete(build_chat_messages(messages, results), ChatAnswer)
+    yield "stage", "answering"
+    for piece in answerer.stream(build_chat_messages(messages, results), ChatAnswer, "answer"):
+        if isinstance(piece, str):
+            yield "text", piece
+        else:
+            answer, second = piece
     used = first + second
-    return Message(
-        role="assistant",
-        content=answer.answer,
-        at=now(),
-        found=answer.found,
-        needs_details=answer.needs_details,
-        search_query=search_query,
-        sources=[Source.of(result) for result in cited(answer, results)],
-        model=used.model,
-        prompt_tokens=used.prompt_tokens,
-        completion_tokens=used.completion_tokens,
+    yield (
+        "reply",
+        Message(
+            role="assistant",
+            content=answer.answer,
+            at=now(),
+            found=answer.found,
+            needs_details=answer.needs_details,
+            search_query=search_query,
+            sources=[Source.of(result) for result in cited(answer, results)],
+            model=used.model,
+            prompt_tokens=used.prompt_tokens,
+            completion_tokens=used.completion_tokens,
+        ),
     )

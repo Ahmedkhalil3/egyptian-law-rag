@@ -4,6 +4,9 @@ Everything here works offline: no API key, no network, no cost. The stand-ins
 below pretend to be an embedding model and to be the OpenAI client.
 """
 
+from __future__ import annotations
+
+import json
 from types import SimpleNamespace
 
 import httpx2
@@ -109,7 +112,10 @@ class FakeChat:
     """Pretends to be the chat side of the OpenAI client, answering in the fixed structure.
 
     ``answer`` is returned for every requested structure, unless ``by_schema`` has an
-    entry for it: a turn of a conversation asks for two different structures.
+    entry for it: a turn of a conversation asks for two different structures. A
+    streamed answer (``completions.stream``) arrives in pieces of ``piece_size``
+    characters, or cut at the places in ``cuts``; with ``escaped`` every Arabic letter
+    is written as an escape.
     """
 
     def __init__(
@@ -117,14 +123,37 @@ class FakeChat:
         answer: dict | None = None,
         by_schema: dict[type, dict] | None = None,
         refusal: str | None = None,
+        piece_size: int = 6,
+        cuts: list[int] | None = None,
+        escaped: bool = False,
     ) -> None:
         self.answer = answer if answer is not None else _FOUND
         self.by_schema = by_schema or {}
         self.refusal = refusal
+        self.piece_size = piece_size
+        self.cuts = cuts
+        # True writes every Arabic letter as an escape, as the API may.
+        self.escaped = escaped
         self.requests: list[tuple[str, list[dict], type]] = []
-        self.chat = SimpleNamespace(completions=SimpleNamespace(parse=self._parse))
+        # What was passed to ``stream`` beyond the model, the messages and the structure.
+        self.stream_options: list[dict] = []
+        self.chat = SimpleNamespace(
+            completions=SimpleNamespace(parse=self._parse, stream=self._stream)
+        )
 
     def _parse(self, model: str, messages: list[dict], response_format: type) -> SimpleNamespace:
+        return self._completion(model, messages, response_format)
+
+    def _stream(self, model: str, messages: list[dict], response_format: type, **extra):
+        self.stream_options.append(extra)
+        completion = self._completion(model, messages, response_format)
+        text = completion.content or ""
+        places = range(0, len(text), self.piece_size) if self.cuts is None else self.cuts
+        return _FakeStream(completion, sorted({0, len(text), *places}))
+
+    def _completion(
+        self, model: str, messages: list[dict], response_format: type
+    ) -> SimpleNamespace:
         self.requests.append((model, messages, response_format))
         fields = self.by_schema.get(response_format, self.answer)
         parsed = None if self.refusal else response_format(**fields)
@@ -133,7 +162,46 @@ class FakeChat:
             choices=[SimpleNamespace(message=message)],
             usage=SimpleNamespace(prompt_tokens=1000, completion_tokens=50),
             model=model,
+            # The text the model wrote, as it travels in a stream.
+            content=(None if self.refusal else json.dumps(fields, ensure_ascii=self.escaped)),
         )
+
+
+class _FakeStream:
+    """What ``completions.stream`` gives back, as the real library does: events while the
+    text of the answer arrives, then the whole answer once it is complete."""
+
+    def __init__(self, completion: SimpleNamespace, cuts: list[int]) -> None:
+        self._completion = completion
+        self._cuts = cuts
+
+    def __enter__(self) -> _FakeStream:
+        return self
+
+    def __exit__(self, *exception) -> None:
+        return None
+
+    def __iter__(self):
+        message = self._completion.choices[0].message
+        if message.refusal:
+            # A refusal arrives as its own kind of text, not in the structure asked for.
+            half = message.refusal[: len(message.refusal) // 2]
+            yield SimpleNamespace(type="refusal.delta", delta=half, snapshot=half)
+            yield SimpleNamespace(
+                type="refusal.delta", delta=message.refusal[len(half) :], snapshot=message.refusal
+            )
+            yield SimpleNamespace(type="refusal.done", refusal=message.refusal)
+            return
+        text = self._completion.content
+        for start, stop in zip(self._cuts, self._cuts[1:], strict=False):
+            yield SimpleNamespace(type="chunk")
+            yield SimpleNamespace(
+                type="content.delta", delta=text[start:stop], snapshot=text[:stop]
+            )
+        yield SimpleNamespace(type="content.done", content=text, parsed=message.parsed)
+
+    def get_final_completion(self) -> SimpleNamespace:
+        return self._completion
 
 
 class FailingChat(FakeChat):
@@ -143,7 +211,9 @@ class FailingChat(FakeChat):
         super().__init__()
         self.error = error
 
-    def _parse(self, model: str, messages: list[dict], response_format: type) -> SimpleNamespace:
+    def _completion(
+        self, model: str, messages: list[dict], response_format: type
+    ) -> SimpleNamespace:
         raise self.error
 
 

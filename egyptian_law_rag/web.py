@@ -4,18 +4,22 @@
 
 The front end in ``frontend/`` is built with React and talks to this server:
 it starts conversations, sends messages, and shows the replies with their sources.
+A reply is shown while it is written: the server passes each piece on as soon as
+the model writes it.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import threading
 import webbrowser
+from collections.abc import Iterator
 from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openai import APIError
 from pydantic import BaseModel, Field
@@ -31,6 +35,12 @@ MAX_MESSAGE_LENGTH = 4000
 
 class NewMessage(BaseModel):
     content: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
+
+
+def frame(event: str, data: dict) -> str:
+    """One piece of a streamed reply, in the form a browser reads back (a server-sent
+    event): a name for the kind of piece, then the piece as JSON."""
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 def create_app(
@@ -68,30 +78,85 @@ def create_app(
             raise HTTPException(404, "There is no conversation with that id.")
         return Response(status_code=204)
 
-    @app.post("/api/conversations/{conversation_id}/messages")
-    def send_message(conversation_id: str, new: NewMessage) -> chat.Message:
-        conversation = conversations.get(conversation_id)
-        if conversation is None:
+    def checked(conversation_id: str, text: str) -> None:
+        """Refuse a message that cannot be answered, saying why. When this returns, the
+        message can be answered."""
+        if conversations.get(conversation_id) is None:
             raise HTTPException(404, "There is no conversation with that id.")
-        text = new.content.strip()
         if not text:
             raise HTTPException(422, "The message is empty.")
         if retriever.store.count == 0:
             raise HTTPException(
                 503, "The index is empty. Build it first: uv run python -m egyptian_law_rag.index"
             )
+
+    def started(conversation_id: str, text: str) -> Conversation:
+        """The conversation as it is at this moment, with the message added to it. It is
+        read again on purpose: a message that waited for another one to be answered
+        must see that answer, or saving would leave it out."""
+        conversation = conversations.get(conversation_id)
+        if conversation is None:
+            raise HTTPException(404, "There is no conversation with that id.")
         conversation.add(chat.Message.user(text))
+        return conversation
+
+    def failed(error: Exception) -> str:
+        """The reason a turn failed, as the page shows it."""
+        if isinstance(error, RefusalError):
+            return f"The model declined to answer: {error}"
+        # A failed request to OpenAI: no connection, a limit reached, a bad key.
+        return f"The request to the model failed: {error}"
+
+    @app.post("/api/conversations/{conversation_id}/messages")
+    def send_message(conversation_id: str, new: NewMessage) -> chat.Message:
+        """The whole reply, once it is written."""
+        text = new.content.strip()
+        checked(conversation_id, text)
         with sending:
+            conversation = started(conversation_id, text)
             try:
                 reply = chat.reply(retriever, answerer, conversation)
-            except RefusalError as error:
-                raise HTTPException(502, f"The model declined to answer: {error}") from None
-            except APIError as error:
-                # A failed request to OpenAI: no connection, a limit reached, a bad key.
-                raise HTTPException(502, f"The request to the model failed: {error}") from None
-        conversation.add(reply)
-        conversations.save(conversation)
+            except (RefusalError, APIError) as error:
+                raise HTTPException(502, failed(error)) from None
+            conversation.add(reply)
+            conversations.save(conversation)
         return reply
+
+    @app.post("/api/conversations/{conversation_id}/stream")
+    def stream_message(conversation_id: str, new: NewMessage) -> StreamingResponse:
+        """The same reply as it is written: which step the turn is on, then the text piece
+        by piece, then the whole reply with its sources.
+
+        A failure after the first piece went out cannot change the status of the answer,
+        so it comes as an "error" piece, and the reply is not kept.
+        """
+        text = new.content.strip()
+        checked(conversation_id, text)
+
+        def pieces() -> Iterator[str]:
+            with sending:
+                try:
+                    conversation = started(conversation_id, text)
+                    for kind, value in chat.stream_reply(retriever, answerer, conversation):
+                        if kind == "reply":
+                            # Kept before it is told: a page that closes at this moment
+                            # still finds the reply in its conversation.
+                            conversation.add(value)
+                            conversations.save(conversation)
+                            yield frame("message", value.model_dump())
+                        elif kind == "text":
+                            yield frame("text", {"text": value})
+                        else:
+                            yield frame("stage", {"stage": value})
+                except (RefusalError, APIError) as error:
+                    yield frame("error", {"detail": failed(error)})
+
+        return StreamingResponse(
+            pieces(),
+            media_type="text/event-stream",
+            # Nothing between the server and the page may hold the pieces back.
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     if (frontend_dist / "index.html").exists():
         # Everything the front end was built to: the page, its scripts and its styles.

@@ -1,5 +1,9 @@
 """The server behind the chat interface, from the outside."""
 
+import json
+import threading
+import time
+
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
@@ -151,6 +155,154 @@ def test_when_the_model_cannot_be_reached_the_reason_is_passed_on(client, monkey
     assert "The request to the model failed" in sent.json()["detail"]
     assert "Rate limit reached" in sent.json()["detail"]
     assert client.get(f"/api/conversations/{conversation_id}").json()["messages"] == []
+
+
+def pieces_of(text: str) -> list[tuple[str, dict]]:
+    """The pieces of a streamed reply, as (kind, data)."""
+    return [
+        (lines[0][len("event: ") :], json.loads(lines[1][len("data: ") :]))
+        for lines in (frame.split("\n") for frame in text.split("\n\n") if frame)
+    ]
+
+
+def test_a_reply_is_streamed_while_it_is_written(client):
+    conversation_id = start(client)
+    client.fake_chat.piece_size = 5
+
+    sent = client.post(
+        f"/api/conversations/{conversation_id}/stream", json={"content": "إجازة سنوية"}
+    )
+
+    assert sent.status_code == 200
+    assert sent.headers["content-type"].startswith("text/event-stream")
+    # The Arabic travels as Arabic, not as codes, so that a piece is a word and not a line.
+    assert "واحد وعشرون" in sent.text
+    pieces = pieces_of(sent.text)
+    kinds = [kind for kind, _ in pieces]
+    # The two steps, then the text in pieces, then the whole reply with its sources.
+    assert kinds[:2] == ["stage", "stage"] and kinds[-1] == "message"
+    assert kinds[2:-1] == ["text"] * (len(pieces) - 3)
+    assert [data for kind, data in pieces if kind == "stage"] == [
+        {"stage": "searching"},
+        {"stage": "answering"},
+    ]
+    texts = [data["text"] for kind, data in pieces if kind == "text"]
+    assert all(texts) and "".join(texts) == REPLY["answer"]
+    reply = pieces[-1][1]
+    assert reply["role"] == "assistant" and reply["content"] == REPLY["answer"]
+    assert reply["search_query"] == "الإجازة السنوية"
+    assert reply["found"] is True and reply["needs_details"] is False
+    assert [source["citation_ar"] for source in reply["sources"]] == [
+        "قانون العمل رقم 14 لسنة 2025، المادة 47"
+    ]
+    assert (reply["prompt_tokens"], reply["completion_tokens"]) == (2000, 100)
+
+    kept = client.get(f"/api/conversations/{conversation_id}").json()
+    assert [(message["role"], message["content"]) for message in kept["messages"]] == [
+        ("user", "إجازة سنوية"),
+        ("assistant", REPLY["answer"]),
+    ]
+    assert [item["title"] for item in client.get("/api/conversations").json()] == ["إجازة سنوية"]
+
+
+def test_a_refusal_during_the_stream_is_an_error_piece_and_nothing_is_kept(client, monkeypatch):
+    conversation_id = start(client)
+    fake = client.fake_chat
+    original = fake.chat.completions.stream
+
+    def refusing(model, messages, response_format, **extra):
+        # The rewriting went well; the model refuses to write the reply.
+        fake.refusal = "I cannot help with that."
+        return original(model, messages, response_format, **extra)
+
+    monkeypatch.setattr(fake.chat.completions, "stream", refusing)
+
+    sent = client.post(f"/api/conversations/{conversation_id}/stream", json={"content": "سؤال"})
+
+    pieces = pieces_of(sent.text)
+    assert [kind for kind, _ in pieces] == ["stage", "stage", "error"]
+    assert pieces[-1][1] == {"detail": "The model declined to answer: I cannot help with that."}
+    assert client.get(f"/api/conversations/{conversation_id}").json()["messages"] == []
+
+
+def test_when_the_model_cannot_be_reached_midway_the_stream_says_so(client, monkeypatch):
+    conversation_id = start(client)
+
+    def unreachable(*arguments, **keywords):
+        request = httpx2.Request("POST", "https://api.openai.com/v1/chat/completions")
+        raise APIError("Rate limit reached for requests", request, body=None)
+
+    monkeypatch.setattr(client.fake_chat.chat.completions, "stream", unreachable)
+
+    sent = client.post(f"/api/conversations/{conversation_id}/stream", json={"content": "سؤال"})
+
+    pieces = pieces_of(sent.text)
+    # The first step went well (the rewriting); the request failed in the second.
+    assert [kind for kind, _ in pieces] == ["stage", "stage", "error"]
+    assert "Rate limit reached" in pieces[-1][1]["detail"]
+    assert client.get(f"/api/conversations/{conversation_id}").json()["messages"] == []
+
+
+def test_a_message_that_cannot_be_answered_is_refused_before_anything_is_streamed(client):
+    assert (
+        client.post("/api/conversations/ffffffff/stream", json={"content": "س"}).status_code == 404
+    )
+    assert (
+        client.post("/api/conversations/not-an-id/stream", json={"content": "س"}).status_code == 404
+    )
+    conversation_id = start(client)
+    address = f"/api/conversations/{conversation_id}/stream"
+
+    assert client.post(address, json={"content": "   "}).status_code == 422
+    assert client.post(address, json={"content": "س" * 4001}).status_code == 422
+    assert client.fake_chat.requests == []
+    assert client.get(f"/api/conversations/{conversation_id}").json()["messages"] == []
+
+
+def test_a_message_that_waited_for_another_to_be_answered_sees_that_answer(client, monkeypatch):
+    # Two tabs, or a script beside the page: the second message reaches the server while
+    # the first is still being answered.
+    conversation_id = start(client)
+    address = f"/api/conversations/{conversation_id}/stream"
+    fake = client.fake_chat
+    writing = threading.Event()  # the first reply is being written
+    release = threading.Event()
+    original = fake.chat.completions.stream
+
+    def slow_stream(model, messages, response_format, **extra):
+        if messages[-1]["content"].startswith("السؤال الأول"):
+            writing.set()
+            assert release.wait(5)
+        return original(model, messages, response_format, **extra)
+
+    monkeypatch.setattr(fake.chat.completions, "stream", slow_stream)
+    answers = []
+
+    def send(content):
+        answers.append(client.post(address, json={"content": content}))
+
+    first = threading.Thread(target=send, args=("السؤال الأول",))
+    first.start()
+    assert writing.wait(5)
+    second = threading.Thread(target=send, args=("السؤال الثاني",))
+    second.start()
+    time.sleep(0.3)  # the second message has reached the server and waits there
+    release.set()
+    first.join(10)
+    second.join(10)
+
+    assert [answer.status_code for answer in answers] == [200, 200]
+    kept = client.get(f"/api/conversations/{conversation_id}").json()["messages"]
+    # Both exchanges are kept. Saving the second must not have erased the first.
+    assert [(message["role"], message["content"]) for message in kept] == [
+        ("user", "السؤال الأول"),
+        ("assistant", REPLY["answer"]),
+        ("user", "السؤال الثاني"),
+        ("assistant", REPLY["answer"]),
+    ]
+    # The second turn was answered knowing the first: its rewriting saw the conversation.
+    rewrite = fake.requests[2][1][1]["content"]
+    assert rewrite.startswith("Conversation so far:\nUser: السؤال الأول\nAssistant:")
 
 
 def test_a_conversation_can_be_deleted(client):

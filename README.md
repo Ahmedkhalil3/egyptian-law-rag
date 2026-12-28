@@ -6,7 +6,7 @@ applied on a given date. Every change to the pipeline is scored against a fixed 
 
 **Status: work in progress. Steps 1 to 3 are done: the data layer, search, answering with
 citations, a chat interface (React), and a fixed test set. The baseline is measured (84% of the
-108 tuning questions pass every check), and changes made one at a time have raised it to 95%.**
+108 tuning questions pass every check), and changes made one at a time have raised it to 98%.**
 
 > This is a study project, not legal advice, and it is not affiliated with any Egyptian
 > government body. The Official Gazette (الجريدة الرسمية) is the authoritative text. Always
@@ -17,6 +17,8 @@ citations, a chat interface (React), and a fixed test set. The baseline is measu
 - **A conversation that asks back.** A follow-up is turned into a full question before anything
   is searched, and when the answer would change with a fact the user has not given, the assistant
   asks for it instead of guessing.
+- **A reply shown as it is written.** The page says which step the turn is on, as the server
+  reports it, and shows the answer while it arrives.
 - **Citations at the article level.** Every answer names the law, its year and the article, never
   a chunk of an unnamed document.
 - **Date awareness.** Repealed and superseded texts are kept with their dates, so the system can
@@ -173,10 +175,22 @@ What the page has:
 - The articles a reply relied on, shown open, with their status and a link to the source.
 - Light and dark themes, and a layout for phone screens.
 - If a message fails, it comes back to the input box with the reason and a way to try again.
+- The reply is shown while it is written. Until the first word, the page says which step the
+  turn is on, as the server reports it; then the text grows until the whole reply, with its
+  sources, takes its place.
 
 Each message makes two calls to the model (the rewrite and the answer), so it costs about twice
-what the `answer` command costs. The reply arrives all at once; showing it word by word is the
-next improvement.
+what the `answer` command costs.
+
+**How the reply arrives while it is written.** The model is asked for a streamed answer, so
+the server receives the JSON of the reply in pieces instead of all at once. A piece that ends
+inside the answer cannot be read as JSON, so `answering.py` cuts the text of the answer out of
+it by hand and gives only what is new: an Arabic letter that arrives as an escape cut in half
+waits for its other half. The server passes each piece to the page over the same open request,
+in the form browsers read back (server-sent events), and saves the reply when it is complete.
+Two details are easy to miss there: the token counts are not sent with a streamed reply unless
+they are asked for, and a message that waits for another to be answered must read the
+conversation again, or saving it erases the earlier exchange.
 
 To change the page and see the result as you save, run the server with `--no-browser`, and in
 another terminal `cd frontend && npm run dev`.
@@ -297,6 +311,18 @@ uv run python -m egyptian_law_rag.judge --run RUN.jsonl --check               # 
   checks. They are not part of "every check passed": that stays a matter of what can be checked
   without a model.
 
+Measured on the tuning side (`2026-12-28-1737-dev`), the judge grades 95% of the answers
+right, 4% partly and 1% wrong. In English 100% are right, in formal Arabic 94% and in
+Egyptian Arabic 92%. The "partly" grades are answers that had two things to say and said one.
+
+**These grades have not been checked against labels made by hand.** The page and `--check`
+are there for it, but no labels were made. What was done instead is weaker: every answer the
+judge did not grade right (5), and a random 12 of those it did, were read in full by the
+assistant who built the system. The 12 were all right, so the judge was not lenient there. Of
+the 5, two grades were fair and three were stricter than a reader would be; in one of them the
+expected answer asks for more than the question does. The judge's "right" can therefore be
+read as reliable on this run, and its "partly" with some doubt.
+
 ### The baseline
 
 The dev side, 108 questions, each answered once (`data/evaluation/runs/2026-12-28-1651-dev.jsonl`):
@@ -332,7 +358,7 @@ questions afterwards. The exam side is not looked at until the end.
 | 2 | The Constitution's text is marked "amended" instead of "superseded" | 11 of the 17 failed questions: the model refused to answer from a law it was told was superseded | every check passed 84% | 94%: those 11 fixed, none broken (`2026-12-28-1703-dev`) |
 | 3a | The search returns 12 articles instead of 8 | The 6 questions still failing were all search misses; the article on the notice period sat at 9th to 11th place | every right article in the search 93% | 95% (search only) |
 | 3b | The last place goes to the best article by words | The article that repealed the old labour law was not in the top 60 by meaning, but its "12" and "2003" are in the question | every right article in the search 95% | 98% (search only, `2026-12-28-1715-dev-search`) |
-| 4 | The sentence about amendments is said only of an article the answer relies on | Reading the answers by eye found three that called a current text outdated, which no check could see | answers calling a current text outdated: 3% | next run |
+| 4 | The sentence about amendments is said only of an article the answer relies on | Reading the answers by eye found three that called a current text outdated, which no check could see | answers calling a current text outdated: 3% | 0%; the run passes 98% under every check (`2026-12-28-1737-dev`) |
 
 A fix to the index came with the second change: it had judged itself up to date from the
 articles' ids and texts alone, so a corrected status never reached it.
@@ -347,8 +373,9 @@ Then the 87 answers of that run were read by eye, each against what a correct an
 say. None was wrong. But three ended with "this is the version before the amendments" although
 the article they relied on is the current one: with an amended article among the twelve given,
 the model added the sentence even when it had not used that article. That is now a check, so
-under the checks as they are, that run passes 95%, and the instruction was tightened. This is
-what the checks cannot replace: a number only shows what it was told to look for.
+under the checks as they are, that run passes 95%, and the instruction was tightened. The next
+run, with the tightened instruction, passes 98% under every check. This is what the checks
+cannot replace: a number only shows what it was told to look for.
 
 **Tried and dropped: blending the two orders everywhere.** The standard way to combine a search
 by meaning with a search by words is reciprocal rank fusion, where a place in either list adds
@@ -383,14 +410,14 @@ egyptian_law_rag/
   app.py                   the one-question page (Gradio)
   conversations.py         what was said in each chat, kept on disk
   chat.py                  one turn of a conversation: rewrite, search, answer
-  web.py                   the server behind the chat interface
+  web.py                   the server behind the chat interface, passing a reply on piece by piece
   testset.py               the test set: how it is loaded, checked and shown on a page
   evaluate.py              the command that runs the set through the system and scores it
   runs.py                  what a run kept: one record per question, saved after each one
   scoring.py               the scores, as a plain calculation on a saved run
   judge.py                 grades the answers of a saved run, and compares with hand-made grades
 frontend/                  the chat page: React and TypeScript, built with Vite
-tests/                     251 tests; all run offline, without an API key
+tests/                     264 tests; all run offline, without an API key
 data/processed/            the built dataset and its quality report
 data/evaluation/           the test set: the questions, and the split into tuning and exam
 data/evaluation/runs/      one file per run of the set: what the system answered for each question

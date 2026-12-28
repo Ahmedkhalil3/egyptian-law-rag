@@ -8,10 +8,17 @@ whether it found an answer at all.
 
 from __future__ import annotations
 
+import json
+import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from openai import OpenAI
+from openai import (
+    ContentFilterFinishReasonError,
+    LengthFinishReasonError,
+    OpenAI,
+)
 from pydantic import BaseModel, Field
 
 from egyptian_law_rag.config import MissingApiKeyError, Settings, get_settings
@@ -51,6 +58,54 @@ _STATUS = {
 def law_status_text(status: str) -> str:
     """How the status of a law is said to a model."""
     return _STATUS.get(status, status)
+
+
+def text_so_far(json_text: str, field: str) -> str:
+    """The text of ``field`` in a structured answer that is still arriving.
+
+    The answer comes as JSON text, piece by piece. Until the closing quote of the
+    string arrives, no JSON reader can read it, so the string is cut out by hand.
+    """
+    start = re.search(f'"{re.escape(field)}"\\s*:\\s*"', json_text)
+    if start is None:
+        return ""
+    return _decoded(_until_quote(json_text[start.end() :]))
+
+
+def _until_quote(rest: str) -> str:
+    """The string that starts at ``rest``, up to its closing quote. A quote written as
+    ``\\"`` belongs to the string. When the closing quote has not arrived: all there is."""
+    backslashes = 0
+    for place, character in enumerate(rest):
+        if character == '"' and backslashes % 2 == 0:
+            return rest[:place]
+        backslashes = backslashes + 1 if character == "\\" else 0
+    return rest
+
+
+_LONE_AT_END = re.compile("[\ud800-\udfff]+$")
+
+
+def _decoded(piece: str) -> str:
+    """``piece`` with its escapes read: ``\\n`` becomes a new line, ``\\u0648`` a letter.
+
+    An escape that is cut in half at the end, such as ``\\u06``, cannot be read yet. The
+    end is cut back until the text can be read, and the missing part comes with the
+    next piece.
+    """
+    while True:
+        try:
+            text = json.loads(f'"{piece}"')
+            break
+        except ValueError:
+            cut = piece.rfind("\\")
+            if cut < 0:
+                return ""
+            piece = piece[:cut]
+    # An emoji is written as two escapes. The first alone is not a character yet, so
+    # it waits for the second. (A lone one elsewhere cannot be shown; it becomes "?".)
+    text = _LONE_AT_END.sub("", text)
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 class Answer(BaseModel):
@@ -156,6 +211,46 @@ class Answerer:
         completion = self._client.chat.completions.parse(
             model=self.model, messages=messages, response_format=schema
         )
+        return self._taken(completion)
+
+    def stream(
+        self, messages: list[dict], schema: type[BaseModel], field: str
+    ) -> Iterator[str | tuple[Any, Usage]]:
+        """Like ``complete``, but gives the text of ``field`` back while it is written.
+
+        Yields each new piece of that text as it arrives (a ``str``), then once
+        ``(parsed, usage)``, the same as ``complete`` gives. The pieces joined together
+        are the whole text of ``field``.
+        """
+        try:
+            with self._client.chat.completions.stream(
+                model=self.model,
+                messages=messages,
+                response_format=schema,
+                # A streamed reply comes without its token counts unless they are asked for.
+                stream_options={"include_usage": True},
+            ) as events:
+                shown = ""
+                for event in events:
+                    if event.type != "content.delta":
+                        continue
+                    text = text_so_far(event.snapshot, field)
+                    if text.startswith(shown) and text != shown:
+                        yield text[len(shown) :]
+                        shown = text
+                completion = events.get_final_completion()
+        except (LengthFinishReasonError, ContentFilterFinishReasonError) as error:
+            # The model was cut off: the answer would be longer than allowed, or held back.
+            raise RefusalError("The model stopped before its answer was complete.") from error
+        parsed, usage = self._taken(completion)
+        # What came after the last piece that could be shown, such as a new line at the end.
+        rest = getattr(parsed, field)[len(shown) :]
+        if rest:
+            yield rest
+        yield parsed, usage
+
+    def _taken(self, completion: Any) -> tuple[Any, Usage]:
+        """The parsed answer of a finished call, and what the call used. Both are counted."""
         self.calls += 1
         usage = completion.usage
         used = Usage(

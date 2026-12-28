@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Language, UiStrings } from "../i18n";
+import type { Stage } from "../api";
 import { formatNumber, relativeTime } from "../text";
 import type { ConversationSummary, LawStatus, Message, Source } from "../types";
 import { ArrowUpIcon, PlusIcon, ScaleIcon, TrashIcon } from "./Icons";
@@ -166,18 +167,20 @@ export function Composer({ value, strings, disabled, onChange, onSend }: Compose
 interface MessageListProps {
   messages: Message[];
   pending: boolean;
+  /* The reply that is being written on the server: its step and its text so far. */
+  writing: { stage: Stage; text: string } | null;
   strings: UiStrings;
   language: Language;
   onSuggest: (text: string) => void;
 }
 
-export function MessageList({ messages, pending, strings, language, onSuggest }: MessageListProps) {
+export function MessageList({ messages, pending, writing, strings, language, onSuggest }: MessageListProps) {
   const newest = useRef<HTMLDivElement>(null);
 
-  // Keep the newest message in view.
+  // Keep the newest message in view, also while a reply grows.
   useEffect(() => {
     newest.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, pending]);
+  }, [messages.length, pending, writing?.text]);
 
   return (
     <div className="messages">
@@ -188,7 +191,23 @@ export function MessageList({ messages, pending, strings, language, onSuggest }:
         {messages.map((message, index) => (
           <MessageView key={index} message={message} strings={strings} language={language} />
         ))}
-        {pending && <TypingIndicator stages={strings.stages} />}
+        {writing?.text ? (
+          // The text so far is shown as the message it is going to be. It has the key
+          // of that message, so that the whole reply takes its place without a jump.
+          <MessageView
+            key={messages.length}
+            message={{ role: "assistant", content: writing.text, at: "" }}
+            strings={strings}
+            language={language}
+            writing
+          />
+        ) : (
+          pending && (
+            <TypingIndicator
+              text={writing?.stage === "answering" ? strings.stages[1] : strings.stages[0]}
+            />
+          )
+        )}
         <div ref={newest} />
       </div>
     </div>
@@ -212,18 +231,9 @@ function Welcome({ strings, onSuggest }: { strings: UiStrings; onSuggest: (text:
   );
 }
 
-/** What the assistant shows while it works: three dots, and the step it is on. */
-function TypingIndicator({ stages }: { stages: readonly string[] }) {
-  const [step, setStep] = useState(0);
-
-  // The steps follow a clock, since the server answers all at once.
-  useEffect(() => {
-    const timers = [1600, 3800].map((delay, index) =>
-      setTimeout(() => setStep(index + 1), delay),
-    );
-    return () => timers.forEach(clearTimeout);
-  }, []);
-
+/** What the assistant shows while it works on a reply that has no text yet: three dots,
+ *  and the step the server says the turn is on. */
+function TypingIndicator({ text }: { text: string }) {
   return (
     <div className="message assistant" role="status">
       <div className="avatar" aria-hidden="true">
@@ -234,7 +244,7 @@ function TypingIndicator({ stages }: { stages: readonly string[] }) {
         <i />
         <i />
       </div>
-      <span className="stage">{stages[Math.min(step, stages.length - 1)]}</span>
+      <span className="stage">{text}</span>
     </div>
   );
 }
@@ -262,10 +272,13 @@ function MessageView({
   message,
   strings,
   language,
+  writing = false,
 }: {
   message: Message;
   strings: UiStrings;
   language: Language;
+  /* True while the text is still coming: then only the text is shown. */
+  writing?: boolean;
 }) {
   if (message.role === "user") {
     return (
@@ -279,33 +292,41 @@ function MessageView({
   const sources = message.sources ?? [];
   const tokens = (message.prompt_tokens ?? 0) + (message.completion_tokens ?? 0);
   return (
-    <article className="message assistant">
+    <article
+      className="message assistant"
+      aria-busy={writing || undefined}
+      aria-label={writing ? strings.stages[2] : undefined}
+    >
       <div className="avatar" aria-hidden="true">
         <ScaleIcon width="18" height="18" />
       </div>
       <div className="bubble">
-        <div className="prose">
+        <div className={writing ? "prose writing" : "prose"}>
           <Markdown remarkPlugins={[remarkGfm]} components={components}>
             {message.content}
           </Markdown>
         </div>
-        <div className="meta">
-          <span className={`chip ${message.found === false ? "warn" : "ok"}`}>
-            {message.found === false ? strings.notFound : strings.found}
-          </span>
-          {message.needs_details && <span className="chip">{strings.needsDetails}</span>}
-          {message.search_query && (
-            <span className="chip quiet">
-              {strings.searchedFor}: <i>{message.search_query}</i>
-            </span>
-          )}
-          {tokens > 0 && (
-            <span className="chip quiet">
-              {formatNumber(tokens, language)} {strings.tokens}
-            </span>
-          )}
-        </div>
-        {sources.length > 0 && <Sources sources={sources} strings={strings} />}
+        {!writing && (
+          <>
+            <div className="meta">
+              <span className={`chip ${message.found === false ? "warn" : "ok"}`}>
+                {message.found === false ? strings.notFound : strings.found}
+              </span>
+              {message.needs_details && <span className="chip">{strings.needsDetails}</span>}
+              {message.search_query && (
+                <span className="chip quiet">
+                  {strings.searchedFor}: <i>{message.search_query}</i>
+                </span>
+              )}
+              {tokens > 0 && (
+                <span className="chip quiet">
+                  {formatNumber(tokens, language)} {strings.tokens}
+                </span>
+              )}
+            </div>
+            {sources.length > 0 && <Sources sources={sources} strings={strings} />}
+          </>
+        )}
       </div>
     </article>
   );

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, type Stage } from "./api";
 import { Composer, MessageList, Sidebar } from "./components/Chat";
 import { MenuIcon, MoonIcon, SunIcon } from "./components/Icons";
 import { useLanguage, useTheme } from "./hooks";
@@ -23,6 +23,8 @@ export default function App() {
   const [current, setCurrent] = useState<Conversation>(NEW_CHAT);
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
+  // The reply while the server writes it: the step the turn is on, and the text so far.
+  const [writing, setWriting] = useState<{ stage: Stage; text: string } | null>(null);
   // The message is what went wrong; "text" is the message that was not sent, if any.
   const [failure, setFailure] = useState<{ message: string; text: string } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -79,16 +81,34 @@ export default function App() {
     setCurrent({ ...base, title, messages: [...base.messages, mine] });
 
     let id = base.id;
+    // False once the user has opened another conversation: the text that is still
+    // coming must not be shown there. The reply is saved on the server either way.
+    const here = () => view.current === startedIn;
     try {
       if (!id) id = (await api.createConversation()).id;
-      const reply = await api.sendMessage(id, content);
-      if (view.current === startedIn) {
+      const reply = await api.streamMessage(id, content, {
+        onStage: (stage) => {
+          if (here()) setWriting((before) => ({ stage, text: before?.text ?? "" }));
+        },
+        onText: (text) => {
+          if (here()) {
+            setWriting((before) => ({
+              stage: before?.stage ?? "answering",
+              text: (before?.text ?? "") + text,
+            }));
+          }
+        },
+      });
+      if (here()) {
+        // The whole reply takes the place of the text that was being written, in the
+        // same moment: there is no blink between the two.
         setCurrent((shown) => ({ ...shown, id, messages: [...shown.messages, reply] }));
       }
-      // The reply is saved on the server either way; the list shows the new title and time.
+      setWriting(null);
+      // The list shows the new title and time.
       await refreshList();
     } catch (problem) {
-      if (view.current === startedIn) {
+      if (here()) {
         // Take the message back, so that it can be sent again.
         setCurrent((shown) => ({
           ...shown,
@@ -100,6 +120,7 @@ export default function App() {
         await refreshList();
       }
     } finally {
+      setWriting(null);
       setPending(false);
     }
   };
@@ -151,6 +172,7 @@ export default function App() {
         <MessageList
           messages={current.messages}
           pending={pending}
+          writing={writing}
           strings={strings}
           language={language}
           onSuggest={send}

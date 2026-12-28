@@ -1,9 +1,9 @@
 """Keyword search: find the articles that use the words of a question.
 
 Search by meaning is weak on a short article: one line has little for the
-embedding model to compare a whole question with. Words do better there. A
-search by words therefore stands next to the search by meaning, and their two
-orders are combined into one (see ``retrieval.fuse``).
+embedding model to compare a whole question with. Words do better there, so the
+search by words stands next to the search by meaning: the best match by words
+takes the last place of a search (see ``retrieval.Retriever.search``).
 
 The ranking is BM25, the standard one of keyword search: a word counts for more
 when few articles use it, and an article does not gain without end from
