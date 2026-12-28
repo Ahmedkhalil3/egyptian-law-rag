@@ -5,8 +5,8 @@ English or Arabic, cites the exact article it relied on, and knows which version
 applied on a given date. Every change to the pipeline is scored against a fixed test set.
 
 **Status: work in progress. Steps 1 to 3 are done: the data layer, search, answering with
-citations, a chat interface (React), and a fixed test set. Step 4, measuring, has its command;
-the baseline has not been run yet.**
+citations, a chat interface (React), and a fixed test set. The baseline is measured (84% of the
+108 tuning questions pass every check), and improvements are being made one at a time.**
 
 > This is a study project, not legal advice, and it is not affiliated with any Egyptian
 > government body. The Official Gazette (الجريدة الرسمية) is the authoritative text. Always
@@ -21,7 +21,8 @@ the baseline has not been run yet.**
   a chunk of an unnamed document.
 - **Date awareness.** Repealed and superseded texts are kept with their dates, so the system can
   answer "which rule applied on that date?" (Labour Law 12/2003 was replaced by 14/2025 on
-  1 September 2025).
+  1 September 2025). A text that later amendments changed is marked "amended": the system
+  answers from it and says that the text is older than the amendments.
 - **Arabic legal text, asked in three ways.** The texts are in formal Arabic. The test set (step 3)
   asks questions in English, formal Arabic and Egyptian Arabic.
 - **Measured, not asserted.** A test set with the article each question should cite, and a
@@ -35,8 +36,8 @@ the baseline has not been run yet.**
 | 1 | Data: law registry, source loaders, article splitter, quality report | done |
 | 2 | Baseline: embed, store, retrieve, answer with citations, chat interface | done |
 | 3 | Test set: 53 questions in English, formal Arabic and Egyptian Arabic, each with the articles a correct answer must cite | done |
-| 4 | Measure the baseline: retrieval scores, judge scores, citation accuracy | command written; the judge and the first run are next |
-| 5 | Improve one change at a time and re-measure (chunking, hybrid search, reranking, query rewriting) | |
+| 4 | Measure the baseline: retrieval scores, judge scores, citation accuracy | baseline done; the judge is left |
+| 5 | Improve one change at a time and re-measure (chunking, hybrid search, reranking, query rewriting) | in progress |
 | 6 | Deployed demo and final write-up | |
 
 ## Step 1: the data layer
@@ -64,7 +65,7 @@ collected from two kinds of source, and the pipeline checks both.
 | Law | Source | Articles parsed | Official count | Reported problems |
 | --- | --- | --- | --- | --- |
 | Labour Law 14/2025 | Official PDF (Ministry of Finance) | 13 + 298 | 298 | at least one word left split by the print layout ("كا ملة" in Article 124) |
-| Constitution 2014 | Wikisource | 247 | 247 | none found |
+| Constitution 2014 | Wikisource | 247 | 247 | the text is from before the 2019 amendments, so the law is marked "amended" |
 | Social Insurance 148/2019 | Wikisource | 7 + 169 | 170 | article 20 is missing from the page |
 | Labour Law 12/2003 | Wikisource | 8 + 224 | 262 | unreliable: stops at 257, 33 numbers missing before that, at least one number wrong |
 
@@ -118,8 +119,8 @@ project.
 - **Vectors are cached.** Each article is embedded once, so rebuilding the index after a change
   to the data costs nothing for the articles that stayed the same.
 - **The model answers in a fixed structure:** whether the articles answer the question, the
-  answer itself, and the labels of the articles it relied on. A label it invented is dropped,
-  and a "not found" carries no citations.
+  answer itself, and the letters of the articles it relied on. A letter that names no article
+  is dropped, and a "not found" carries no citations.
 - **Seven rules** in the prompt: use only the given articles; say when they do not answer the
   question; answer in the language of the question (English, or formal Arabic for a question in
   formal or Egyptian Arabic); keep numbers and time limits exactly as written; name each article
@@ -270,6 +271,43 @@ the right article and still be wrong. That is the judge, the next piece: the mod
 answer against the expected one, and its grades are compared with labels made by hand before
 they are trusted.
 
+### The baseline
+
+The dev side, 108 questions, each answered once (`data/evaluation/runs/2026-12-28-1651-dev.jsonl`):
+
+| Check | Result |
+| --- | --- |
+| every check passed | 84% |
+| answer found when the law has it | 89% |
+| said the law has no answer, when it has none | 100% |
+| right article in the search (recall@k) | 97% |
+| every right article in the search | 93% |
+| first right article high in the list (MRR) | 0.77 |
+| right article cited | 84% |
+| every right article cited | 80% |
+| answer in the letters of its language | 100% |
+| tokens and seconds per answer | 2,100 and 3.1 |
+
+The three languages score the same (83%, 86%, 83%): a question in Egyptian Arabic does as well
+as one in English. By kind, questions with a number in the answer and questions the law does
+not answer both pass 100%.
+
+Of the 17 questions that failed, 11 were about the Constitution, 3 could not find the article
+with a notice period, and 3 could not find the article that repealed the old labour law.
+
+## Step 5: improve, one change at a time
+
+Each change is made for a reason the measurement showed, and measured again on the same
+questions afterwards. The exam side is not looked at until the end.
+
+| # | Change | Why | Before | After |
+| --- | --- | --- | --- | --- |
+| 1 | Articles are labelled `[A]`, `[B]`… instead of `[1]`, `[2]`… | The first 6 questions showed the model citing "2" for "Article 2", which named the second article of the list, one of a repealed law | right article cited 0%; a repealed law cited 50% | 100%; 0% (the same 6 questions) |
+| 2 | The Constitution's text is marked "amended" instead of "superseded" | 11 of the 17 failed questions: the model refused to answer from a law it was told was superseded | every check passed 84% | next run |
+
+A fix to the index came with the second change: it had judged itself up to date from the
+articles' ids and texts alone, so a corrected status never reached it.
+
 ## Layout
 
 ```
@@ -301,7 +339,7 @@ egyptian_law_rag/
   runs.py                  what a run kept: one record per question, saved after each one
   scoring.py               the scores, as a plain calculation on a saved run
 frontend/                  the chat page: React and TypeScript, built with Vite
-tests/                     210 tests; all run offline, without an API key
+tests/                     218 tests; all run offline, without an API key
 data/processed/            the built dataset and its quality report
 data/evaluation/           the test set: the questions, and the split into tuning and exam
 data/evaluation/runs/      one file per run of the set: what the system answered for each question

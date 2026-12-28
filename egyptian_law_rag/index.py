@@ -21,11 +21,11 @@ from egyptian_law_rag.vector_store import VectorStore
 
 
 def dataset_fingerprint(chunks: list[Chunk]) -> str:
-    """A short identifier of the dataset's content; changes when any article changes."""
+    """A short identifier of the dataset's content; changes when any article changes, in
+    its text or in what is stored with it, such as the status of its law."""
     digest = hashlib.sha256()
     for chunk in chunks:
-        digest.update(chunk.id.encode("utf-8"))
-        digest.update(chunk.text.encode("utf-8"))
+        digest.update(chunk.model_dump_json().encode("utf-8"))
     return digest.hexdigest()[:16]
 
 

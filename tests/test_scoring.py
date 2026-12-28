@@ -164,3 +164,11 @@ def test_the_terminal_table_keeps_a_long_name_inside_its_column():
 
     assert text[0].split() == ["unanswerable", "all"]
     assert text[1].split()[-2:] == ["1", "1"]
+
+
+def test_citing_an_amended_law_is_not_citing_an_old_law():
+    amended = "constitution-2014/main/52"
+
+    scores = score(a_run(cited=[RIGHT, amended]), {**STATUS, amended: "amended"})
+
+    assert not scores.old_law_cited

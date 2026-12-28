@@ -341,6 +341,7 @@ function SourceCard({
     in_force: strings.inForce,
     repealed: strings.repealed,
     superseded: strings.superseded,
+    amended: strings.amended,
   };
   return (
     <details className="source" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>

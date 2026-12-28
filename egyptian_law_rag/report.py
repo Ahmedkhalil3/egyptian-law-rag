@@ -22,7 +22,7 @@ from egyptian_law_rag.retrieval import SearchResult
 from egyptian_law_rag.runs import Record
 
 # How the status of a law reads in Arabic, on the small label next to a result.
-_STATUS_AR = {"in_force": "ساري", "repealed": "ملغى", "superseded": "مستبدل"}
+_STATUS_AR = {"in_force": "ساري", "repealed": "ملغى", "superseded": "مستبدل", "amended": "معدَّل"}
 
 # Markdown as the model writes it (lists, bold, tables), turned into HTML. Raw HTML in
 # the text is shown as text and never run: "html" is off.
@@ -354,7 +354,7 @@ def _marks(article: str, gold: set[str], cited: set[str], status: dict[str, str]
         marks += '<span class="law-badge">right article</span>'
     if article in cited:
         marks += '<span class="law-badge">cited</span>'
-    if status.get(article, "in_force") != "in_force":
+    if status.get(article, "in_force") in scoring.NOT_IN_FORCE:
         marks += '<span class="law-badge">law not in force</span>'
     return marks
 

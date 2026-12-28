@@ -368,3 +368,9 @@ def test_outcome_adds_up_to_every_question():
 
     assert scoring.outcome(records) == "1 answered, 1 searched only, 1 failed, 1 not run yet"
     assert scoring.outcome([a_record()]) == "1 answered, 0 failed"
+
+
+def test_the_status_of_an_amended_law_is_spelled_out_too(make_chunk):
+    chunk = make_chunk(law_status="amended")
+
+    assert "معدَّل" in report.search_page("سؤال", results_from(chunk))

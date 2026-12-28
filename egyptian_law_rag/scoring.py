@@ -13,6 +13,9 @@ from dataclasses import dataclass
 
 from egyptian_law_rag.runs import Record
 
+# The laws that are no longer in force. An amended law still is: its text is only older.
+NOT_IN_FORCE = ("repealed", "superseded")
+
 _ARABIC_LETTER = re.compile(r"[\u0600-\u06ff]")
 _LATIN_LETTER = re.compile(r"[A-Za-z]")
 
@@ -96,7 +99,7 @@ def score(record: Record, status: dict[str, str]) -> Scores:
         found_ok=found_ok,
         cited_recall=len(gold & cited) / len(gold) if gold else None,
         all_cited=all_cited,
-        old_law_cited=any(status.get(article, "in_force") != "in_force" for article in cited),
+        old_law_cited=any(status.get(article, "in_force") in NOT_IN_FORCE for article in cited),
         forbidden_cited=forbidden if record.forbidden_laws else None,
         right_script=right_script,
         every_check=every_check,

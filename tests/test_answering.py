@@ -134,3 +134,15 @@ def test_a_refusal_is_an_error_not_an_answer(make_chunk, fake_chat):
 def test_it_refuses_to_run_without_a_key():
     with pytest.raises(MissingApiKeyError, match="No OpenAI key"):
         Answerer(Settings(openai_api_key=""), client=object())
+
+
+def test_an_amended_law_is_shown_as_in_force_whose_text_is_older(make_chunk):
+    amended = dict(law_id="constitution-2014", law_status="amended", chapter="")
+
+    system, user = build_messages("سؤال", results_from(make_chunk, amended))
+
+    assert "marked as amended is still in force" in system["content"]
+    assert (
+        "Law status: in force, but this text is the version before later amendments\n"
+        in user["content"]
+    )

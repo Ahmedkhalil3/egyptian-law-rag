@@ -32,7 +32,9 @@ round, and do not infer what the articles do not say.
 in "cited". An answer with found set to true cites at least one article.
 6. Every article says whether its law is in force. A repealed or superseded law is not \
 the current law. When a current article and an old one cover the same point, answer \
-from the current one, and mention the older rule only to point out that it changed.
+from the current one, and mention the older rule only to point out that it changed. A law \
+marked as amended is still in force: answer from its articles, and say once that the text \
+is the version before the amendments.
 7. Be direct: start with the answer, then the conditions and exceptions. You explain the \
 law, you do not give legal advice; say that in one short sentence at the end."""
 
@@ -41,6 +43,7 @@ _STATUS = {
     "in_force": "in force",
     "repealed": "repealed, no longer in force",
     "superseded": "superseded by a later text",
+    "amended": "in force, but this text is the version before later amendments",
 }
 
 

@@ -71,6 +71,23 @@ def test_the_index_is_rebuilt_only_when_the_dataset_changes(tmp_path, make_chunk
     assert fill_store(changed, overlap_embedder, store, rebuild=True) == "rebuilt"
 
 
+def test_a_change_in_what_is_stored_with_an_article_reaches_the_index(
+    tmp_path, make_chunk, overlap_embedder
+):
+    # The status of its law is stored with every article, and the model reads it. When the
+    # status of the Constitution was corrected, the index still said "up to date", and would
+    # have gone on showing the old one.
+    store = VectorStore(tmp_path / "db", "test")
+    chunks = [make_chunk(**LEAVE), make_chunk(**HOURS)]
+    fill_store(chunks, overlap_embedder, store)
+    corrected = [make_chunk(**LEAVE), make_chunk(**{**HOURS, "law_status": "repealed"})]
+
+    assert dataset_fingerprint(corrected) != dataset_fingerprint(chunks)
+    assert fill_store(corrected, overlap_embedder, store) == "rebuilt"
+    found = Retriever(overlap_embedder, store).search(HOURS["text"])[0].chunk
+    assert found.law_status == "repealed"
+
+
 def test_the_store_always_answers_even_when_no_article_is_relevant(
     tmp_path, make_chunk, overlap_embedder
 ):

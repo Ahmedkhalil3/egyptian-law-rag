@@ -2,7 +2,7 @@
 
 export type Role = "user" | "assistant";
 
-export type LawStatus = "in_force" | "repealed" | "superseded";
+export type LawStatus = "in_force" | "repealed" | "superseded" | "amended";
 
 export interface Source {
   id: string;

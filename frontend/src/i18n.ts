@@ -29,6 +29,7 @@ export interface UiStrings {
   inForce: string;
   repealed: string;
   superseded: string;
+  amended: string;
   delete: string;
   confirmDelete: string;
   error: string;
@@ -75,6 +76,7 @@ const ar: UiStrings = {
   inForce: "ساري",
   repealed: "ملغى",
   superseded: "مستبدل",
+  amended: "معدَّل",
   delete: "حذف المحادثة",
   confirmDelete: "تحذف المحادثة دي؟",
   error: "الرسالة ما اتبعتش",
@@ -120,6 +122,7 @@ const en: UiStrings = {
   inForce: "In force",
   repealed: "Repealed",
   superseded: "Superseded",
+  amended: "Amended",
   delete: "Delete chat",
   confirmDelete: "Delete this chat?",
   error: "Your message could not be sent",

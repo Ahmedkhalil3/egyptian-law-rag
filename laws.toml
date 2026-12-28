@@ -24,10 +24,10 @@ title_ar = "دستور جمهورية مصر العربية"
 title_en = "Constitution of Egypt (2014 text)"
 year = 2014
 section = "constitution"
-status = "superseded"
+status = "amended"
 wikisource = "دستور جمهورية مصر العربية (2014)"
 article_count = 247
-note = "Volunteer transcription on Wikisource of the text approved in January 2014, before the 2019 amendments. It has all 247 articles and no sign of shortening, but it is not checked against the Official Gazette. Article 247 says it takes effect from the announcement of the referendum result."
+note = "Volunteer transcription on Wikisource of the text approved in January 2014, before the 2019 amendments. It has all 247 articles and no sign of shortening, but it is not checked against the Official Gazette. Article 247 says it takes effect from the announcement of the referendum result. The status is 'amended', not 'superseded': the Constitution is in force, and the first measurement showed that 'superseded' made the model refuse every question about it."
 
 [[laws]]
 id = "labour-12-2003"

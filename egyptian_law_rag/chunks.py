@@ -25,7 +25,7 @@ class Chunk(BaseModel):
     law_number: int | None = Field(default=None, description="None for the Constitution")
     law_year: int
     section: str = Field(description="id of the section the law belongs to, e.g. 'work'")
-    law_status: str = Field(description="'in_force', 'repealed' or 'superseded'")
+    law_status: str = Field(description="'in_force', 'repealed', 'superseded' or 'amended'")
     part: str = Field(description="'main', 'issuance' or 'annexed'")
     article: int
     chapter: str = Field(default="", description="headings above the article, outermost first")

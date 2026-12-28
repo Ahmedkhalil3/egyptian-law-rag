@@ -35,7 +35,8 @@ class Law(BaseModel):
     )
     year: int
     section: str
-    status: Literal["in_force", "repealed", "superseded"]
+    # "amended": the law is in force, but this text is its version before later amendments.
+    status: Literal["in_force", "repealed", "superseded", "amended"]
     effective_from: date | None = None
     effective_to: date | None = None
     repeals: list[str] = Field(default_factory=list, description="ids of laws this law repealed")
