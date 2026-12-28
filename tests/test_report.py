@@ -80,6 +80,15 @@ def test_write_page_writes_what_it_is_given(tmp_path, make_chunk):
     assert page.read_text(encoding="utf-8") == text
 
 
+def test_the_shared_styles_are_plain_css():
+    # Doubled braces belong to templates only. In these styles the browser would
+    # silently drop every rule that has them, as it once did for the status label.
+    assert "{{" not in report.CARD_CSS and "}}" not in report.CARD_CSS
+    for selector in (".law-card", ".law-score", ".law-badge", ".law-answer"):
+        rule = report.CARD_CSS.split(selector + " {", maxsplit=1)[1].split("}", maxsplit=1)[0]
+        assert ":" in rule, f"{selector} has no declarations"
+
+
 def test_search_writes_a_page_and_opens_it_only_for_a_person(
     monkeypatch, tmp_path, capsys, make_chunk, overlap_embedder
 ):
@@ -129,20 +138,38 @@ def test_the_answer_page_shows_the_answer_then_only_the_articles_it_relied_on(ma
     assert "واحد وعشرون يومًا (المادة 47)." in page
     assert "Tokens: 1,234 in, 56 out. Model: gpt-6-luna" in page
     assert "المصادر التي اعتمد عليها الجواب" in page
-    assert page.count("<article>") == 1
+    assert page.count('class="law-card"') == 1
     assert found[1].chunk.citation_ar in page
     assert found[0].chunk.citation_ar not in page
 
 
-def test_the_answer_is_split_into_paragraphs():
-    page = report.answer_page("سؤال", a_response([], answer="أول سطر.\n\nثاني سطر."))
-    assert "<p>أول سطر.</p><p>ثاني سطر.</p>" in page
+def test_the_answer_keeps_its_markdown_and_each_block_takes_its_own_direction():
+    page = report.answer_html("أول سطر.\n\n1. بند\n2. بند آخر\n\n**عريض**\n\nSecond line.")
+
+    assert page.startswith('<div class="law-answer">')
+    # Every block at the top level gets the attribute; the items inside a list inherit it.
+    assert '<p dir="auto">أول سطر.</p>' in page
+    assert '<ol dir="auto">\n<li>بند</li>\n<li>بند آخر</li>\n</ol>' in page
+    assert '<p dir="auto"><strong>عريض</strong></p>' in page
+    assert '<p dir="auto">Second line.</p>' in page
+
+
+def test_raw_html_in_an_answer_is_shown_as_text_never_run():
+    page = report.answer_html('<script>alert("x")</script> و [وصلة](javascript:alert(1))')
+    assert "<script>" not in page
+    assert "&lt;script&gt;" in page
+    assert 'href="javascript' not in page
+
+
+def test_an_answer_that_was_not_found_is_marked_as_such():
+    assert 'class="law-answer law-missing"' in report.answer_html("غير موجود.", missing=True)
+    assert "law-missing" not in report.answer_html("موجود.")
 
 
 def test_a_question_without_an_answer_is_shown_as_such():
     page = report.answer_page("سؤال", a_response([], found=False, answer="غير موجود."))
-    assert 'class="answer missing"' in page
-    assert page.count("<article>") == 0
+    assert '<div class="answer"><div class="law-answer law-missing">' in page
+    assert page.count('class="law-card"') == 0
 
 
 def test_the_page_shows_exactly_what_the_model_was_given():
@@ -177,7 +204,7 @@ def test_the_answer_command_answers_writes_a_page_and_prints_a_summary(
     text = page.read_text(encoding="utf-8")
     assert "السؤال: «إجازة سنوية»" in text
     assert "واحد وعشرون يومًا" in text
-    assert text.count("<article>") == 1
+    assert text.count('class="law-card"') == 1
     assert "Law status: in force" in text
     # The model was asked once, with the articles found for the question.
     assert len(fake_chat.requests) == 1

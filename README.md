@@ -4,8 +4,8 @@ A retrieval-augmented generation (RAG) assistant over Egyptian legislation. It a
 English or Arabic, cites the exact article it relied on, and knows which version of a law
 applied on a given date. Every change to the pipeline is scored against a fixed test set.
 
-**Status: work in progress. Steps 1 and 2a–2b are done: the data layer, search, and answering
-with citations. The web interface is next.**
+**Status: work in progress. Steps 1 and 2 are done: the data layer, search, answering with
+citations, and a web interface. The test set is next.**
 
 > This is a study project, not legal advice, and it is not affiliated with any Egyptian
 > government body. The Official Gazette (الجريدة الرسمية) is the authoritative text. Always
@@ -29,8 +29,8 @@ with citations. The web interface is next.**
 | Step | What | Status |
 | --- | --- | --- |
 | 1 | Data: law registry, source loaders, article splitter, quality report | done |
-| 2 | Baseline: embed, store, retrieve, answer with citations, web interface | in progress: search and answering work; web interface next |
-| 3 | Test set: 100+ questions in English, formal Arabic and Egyptian Arabic | |
+| 2 | Baseline: embed, store, retrieve, answer with citations, web interface | done |
+| 3 | Test set: 100+ questions in English, formal Arabic and Egyptian Arabic | next |
 | 4 | Measure the baseline: retrieval scores, judge scores, citation accuracy | |
 | 5 | Improve one change at a time and re-measure (chunking, hybrid search, reranking, query rewriting) | |
 | 6 | Deployed demo and final write-up | |
@@ -83,6 +83,7 @@ uv run python -m egyptian_law_rag.ingest                       # build the artic
 uv run python -m egyptian_law_rag.index                       # embed the articles (a few cents, once)
 uv run python -m egyptian_law_rag.search "إجازة سنوية"         # find articles, without answering yet
 uv run python -m egyptian_law_rag.answer "كم يوم الإجازة السنوية؟"   # answer from the articles found
+uv run python -m egyptian_law_rag.app                            # the web interface, on a local address
 ```
 
 The index command embeds each article once (about half a million characters, a few cents at
@@ -111,6 +112,12 @@ answer commands also write their results to a page (`data/last_search.html`,
 - **Every answer page shows exactly what the model was given.** When an answer is wrong, that
   shows whether the search or the answering is to blame.
 - **Tokens are counted** for every answer, so the cost of a change can be measured.
+- **A web interface** (Gradio) with a section selector built from the registry and example
+  questions. The question box, the answer and every list in it take the direction of their own
+  text, so Arabic and English both read correctly on the same page. The model's Markdown is
+  turned into HTML with raw HTML disabled. When the default port is busy, a free one is picked.
+
+Stop the interface with Control + C.
 
 Useful variations:
 
@@ -147,7 +154,8 @@ egyptian_law_rag/
   answering.py             the rules given to the model, and the structure it must answer in
   answer.py                the answer command
   report.py                the results as web pages, where Arabic shows properly
-tests/                     109 tests; all run offline, without an API key
+  app.py                   the web interface
+tests/                     118 tests; all run offline, without an API key
 data/processed/            the built dataset and its quality report
 ```
 

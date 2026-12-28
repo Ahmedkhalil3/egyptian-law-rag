@@ -2,7 +2,7 @@
 
 import pytest
 
-from egyptian_law_rag import answer, embeddings, index, retrieval, search
+from egyptian_law_rag import answer, app, embeddings, index, retrieval, search
 from egyptian_law_rag.config import Settings
 
 
@@ -32,6 +32,14 @@ def test_answer_without_a_key_stops_the_same_way(monkeypatch):
 
     with pytest.raises(SystemExit) as exit_info:
         answer.main(["سؤال"])
+    assert str(exit_info.value.code).startswith("No OpenAI key found")
+
+
+def test_the_interface_without_a_key_stops_the_same_way(monkeypatch):
+    monkeypatch.setattr(app, "get_settings", no_key)
+
+    with pytest.raises(SystemExit) as exit_info:
+        app.main(["--no-browser"])
     assert str(exit_info.value.code).startswith("No OpenAI key found")
 
 
