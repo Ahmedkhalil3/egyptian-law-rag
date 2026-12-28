@@ -100,8 +100,9 @@ def search_page(query: str, results: list[SearchResult]) -> str:
     heading = html.escape(f"نتائج البحث عن: «{query}»")
     if results:
         summary = (
-            f"{len(results)} نتيجة، من الأقرب إلى الأبعد. التشابه رقم بين 0 و1، "
-            "وكلما ارتفع كان النص أقرب إلى السؤال."
+            f"{len(results)} نتيجة، من الأقرب معنًى إلى الأبعد، وفي المكان الأخير قد يأتي "
+            "ما تطابقت كلماته مع السؤال. التشابه رقم بين 0 و1، وكلما ارتفع كان النص أقرب "
+            "إلى السؤال."
         )
     else:
         summary = "لا توجد نتائج. ابنِ الفهرس أولًا بأمر: uv run python -m egyptian_law_rag.index"

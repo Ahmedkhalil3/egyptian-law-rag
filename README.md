@@ -6,7 +6,7 @@ applied on a given date. Every change to the pipeline is scored against a fixed 
 
 **Status: work in progress. Steps 1 to 3 are done: the data layer, search, answering with
 citations, a chat interface (React), and a fixed test set. The baseline is measured (84% of the
-108 tuning questions pass every check), and improvements are being made one at a time.**
+108 tuning questions pass every check), and two changes have raised it to 94%.**
 
 > This is a study project, not legal advice, and it is not affiliated with any Egyptian
 > government body. The Official Gazette (الجريدة الرسمية) is the authoritative text. Always
@@ -116,6 +116,10 @@ project.
 
 - **One article is one chunk.** Its citation and chapter are placed in front of the text before
   embedding, so the vector carries where the text sits as well as what it says.
+- **Two searches fill one list.** The search by meaning (embeddings) takes every place but the
+  last: it is the better one. The search by words (BM25 over the articles' words, with Arabic
+  spelling variants folded together) gets the last place, for what meaning misses: a short
+  article, or a number the question names.
 - **Vectors are cached.** Each article is embedded once, so rebuilding the index after a change
   to the data costs nothing for the articles that stayed the same.
 - **The model answers in a fixed structure:** whether the articles answer the question, the
@@ -303,10 +307,23 @@ questions afterwards. The exam side is not looked at until the end.
 | # | Change | Why | Before | After |
 | --- | --- | --- | --- | --- |
 | 1 | Articles are labelled `[A]`, `[B]`… instead of `[1]`, `[2]`… | The first 6 questions showed the model citing "2" for "Article 2", which named the second article of the list, one of a repealed law | right article cited 0%; a repealed law cited 50% | 100%; 0% (the same 6 questions) |
-| 2 | The Constitution's text is marked "amended" instead of "superseded" | 11 of the 17 failed questions: the model refused to answer from a law it was told was superseded | every check passed 84% | next run |
+| 2 | The Constitution's text is marked "amended" instead of "superseded" | 11 of the 17 failed questions: the model refused to answer from a law it was told was superseded | every check passed 84% | 94%: those 11 fixed, none broken (`2026-12-28-1703-dev`) |
+| 3a | The search returns 12 articles instead of 8 | The 6 questions still failing were all search misses; the article on the notice period sat at 9th to 11th place | every right article in the search 93% | 95% (search only) |
+| 3b | The last place goes to the best article by words | The article that repealed the old labour law was not in the top 60 by meaning, but its "12" and "2003" are in the question | every right article in the search 95% | 98% (search only, `2026-12-28-1715-dev-search`) |
 
 A fix to the index came with the second change: it had judged itself up to date from the
 articles' ids and texts alone, so a corrected status never reached it.
+
+The search changes were measured without a model call: the questions of the tuning side were
+already embedded, so `--search-only` over them costs nothing. Their effect on the answers is
+measured by the next full run.
+
+**Tried and dropped: blending the two orders everywhere.** The standard way to combine a search
+by meaning with a search by words is reciprocal rank fusion, where a place in either list adds
+to an article's score. Measured on the tuning questions, it lowered the score: the right
+article was first in 57% of the questions instead of 60%, because articles found by words
+pushed down better ones. Words are too noisy here, with questions phrased as people speak and
+articles written as laws are. So meaning keeps the first places.
 
 ## Layout
 
@@ -325,7 +342,8 @@ egyptian_law_rag/
   chunks.py                one article as the unit of search and of citation
   embeddings.py            text to vectors (OpenAI), with a cache of vectors on disk
   vector_store.py          stores chunks and finds the ones nearest to a vector
-  retrieval.py             searches the index for a question
+  retrieval.py             searches the index for a question, and combines the two searches
+  keywords.py              the search by words: how words are read, and BM25
   index.py, search.py      the index and search commands
   answering.py             the rules given to the model, and the structure it must answer in
   answer.py                the answer command
@@ -339,7 +357,7 @@ egyptian_law_rag/
   runs.py                  what a run kept: one record per question, saved after each one
   scoring.py               the scores, as a plain calculation on a saved run
 frontend/                  the chat page: React and TypeScript, built with Vite
-tests/                     218 tests; all run offline, without an API key
+tests/                     232 tests; all run offline, without an API key
 data/processed/            the built dataset and its quality report
 data/evaluation/           the test set: the questions, and the split into tuning and exam
 data/evaluation/runs/      one file per run of the set: what the system answered for each question

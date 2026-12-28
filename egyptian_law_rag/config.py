@@ -42,8 +42,9 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-large"
     # Fewer dimensions make vectors cheaper to store; None keeps the model's full size.
     embedding_dimensions: int | None = None
-    # How many articles are fetched for a question.
-    retrieval_k: int = 8
+    # How many articles are fetched for a question. Twelve: measured on the tuning
+    # questions, eight missed the right article in 7% of them and twelve in 5%.
+    retrieval_k: int = 12
 
 
 @cache

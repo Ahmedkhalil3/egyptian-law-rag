@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import chromadb
+import numpy as np
 
 from egyptian_law_rag.chunks import Chunk
 
@@ -74,3 +75,29 @@ class VectorStore:
         ):
             hits.append((Chunk.from_metadata(metadata, document), 1.0 - distance))
         return hits
+
+    def chunks(self) -> list[Chunk]:
+        """Every chunk in the store, in no particular order."""
+        result = self._collection.get(include=["metadatas", "documents"])
+        return [
+            Chunk.from_metadata(metadata, document)
+            for metadata, document in zip(result["metadatas"], result["documents"], strict=True)
+        ]
+
+    def lookup(self, embedding: list[float], ids: list[str]) -> list[tuple[Chunk, float]]:
+        """The chunks with these ids, each with its cosine similarity to ``embedding``.
+        An id the store does not hold is left out."""
+        if not ids:
+            return []
+        result = self._collection.get(ids=ids, include=["metadatas", "documents", "embeddings"])
+        length = np.linalg.norm(embedding)
+        found = []
+        for metadata, document, vector in zip(
+            result["metadatas"], result["documents"], result["embeddings"], strict=True
+        ):
+            other = np.linalg.norm(vector)
+            similarity = (
+                float(np.dot(embedding, vector) / (length * other)) if length and other else 0.0
+            )
+            found.append((Chunk.from_metadata(metadata, document), similarity))
+        return found
