@@ -1,5 +1,5 @@
 from egyptian_law_rag.index import dataset_fingerprint, fill_store
-from egyptian_law_rag.retrieval import Retriever
+from egyptian_law_rag.retrieval import Retriever, SearchResult
 from egyptian_law_rag.vector_store import VectorStore
 
 LEAVE = dict(
@@ -89,3 +89,9 @@ def test_after_a_rebuild_the_search_sees_the_new_articles(tmp_path, make_chunk, 
     )
     fill_store([bookmaker], overlap_embedder, retriever.store)
     assert [result.chunk.id for result in retriever.search("مراهنة")] == [bookmaker.id]
+
+
+def test_each_result_carries_the_letter_the_model_will_know_it_by(make_chunk):
+    results = [SearchResult(make_chunk(), score=0.9, rank=rank) for rank in (1, 2, 26)]
+
+    assert [result.label for result in results] == ["A", "B", "Z"]

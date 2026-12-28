@@ -33,13 +33,13 @@ def test_the_model_gets_the_rules_then_the_question_with_labelled_articles(make_
     assert "never guess" in rules
 
     assert user["role"] == "user"
-    assert user["content"].startswith("Question: كم يوم الإجازة؟\n\nArticles:\n\n[1] ")
+    assert user["content"].startswith("Question: كم يوم الإجازة؟\n\nArticles:\n\n[A] ")
     assert (
-        "[1] قانون العمل رقم 14 لسنة 2025، المادة 113 (Labour Law No. 14 of 2025, Article 113)\n"
+        "[A] قانون العمل رقم 14 لسنة 2025، المادة 113 (Labour Law No. 14 of 2025, Article 113)\n"
         "Law status: in force\n"
     ) in user["content"]
     assert (
-        "[2] قانون العمل رقم 12 لسنة 2003، المادة 113 (Labour Law No. 12 of 2003, Article 113)\n"
+        "[B] قانون العمل رقم 12 لسنة 2003، المادة 113 (Labour Law No. 12 of 2003, Article 113)\n"
         "Law status: repealed, no longer in force\n"
     ) in user["content"]
     # The whole article travels with its label, under the chapter it sits in.
@@ -53,7 +53,7 @@ def test_a_chapter_less_article_has_no_chapter_line(make_chunk):
 
 
 def test_the_answer_names_the_articles_it_relied_on_in_its_order(make_chunk, fake_chat):
-    fake_chat.answer = {"found": True, "answer": "الجواب", "cited": [2, 1, 2]}
+    fake_chat.answer = {"found": True, "answer": "الجواب", "cited": ["B", "A", "B"]}
     results = results_from(make_chunk, CURRENT, OLD)
 
     response = answerer_with(fake_chat).answer("سؤال", results)
@@ -70,7 +70,7 @@ def test_the_answer_names_the_articles_it_relied_on_in_its_order(make_chunk, fak
 
 
 def test_a_label_that_was_never_given_is_dropped(make_chunk, fake_chat):
-    fake_chat.answer = {"found": True, "answer": "الجواب", "cited": [1, 7]}
+    fake_chat.answer = {"found": True, "answer": "الجواب", "cited": ["A", "H"]}
     results = results_from(make_chunk, CURRENT, OLD)
 
     response = answerer_with(fake_chat).answer("سؤال", results)
@@ -78,8 +78,30 @@ def test_a_label_that_was_never_given_is_dropped(make_chunk, fake_chat):
     assert [source.rank for source in response.sources] == [1]
 
 
+def test_an_article_is_known_by_a_letter_so_its_number_cannot_point_at_another(
+    make_chunk, fake_chat
+):
+    # The first real run had the model answer "cited: 2" for "Article 2". The system read
+    # that as the second article of the list, Article 2 of the repealed law, and showed it
+    # as the source of a correct answer.
+    results = results_from(make_chunk, dict(CURRENT, article=2), dict(OLD, article=2))
+
+    assert [result.label for result in results] == ["A", "B"]
+    sent = build_messages("سؤال", results)[1]["content"]
+    assert "[A] قانون العمل رقم 14 لسنة 2025، المادة 2 " in sent
+
+    # A letter names an article. What looks like an article number names none, so it is
+    # dropped instead of pointing at the wrong one.
+    fake_chat.answer = {"found": True, "answer": "365 days (Article 2).", "cited": ["2"]}
+    assert answerer_with(fake_chat).answer("سؤال", results).sources == []
+
+
 def test_when_the_articles_do_not_answer_the_question_nothing_is_cited(make_chunk, fake_chat):
-    fake_chat.answer = {"found": False, "answer": "The articles do not cover this.", "cited": [1]}
+    fake_chat.answer = {
+        "found": False,
+        "answer": "The articles do not cover this.",
+        "cited": ["A"],
+    }
 
     response = answerer_with(fake_chat).answer("سؤال", results_from(make_chunk, CURRENT))
 

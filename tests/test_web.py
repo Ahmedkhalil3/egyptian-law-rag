@@ -21,7 +21,7 @@ LEAVE = dict(
 REPLY = {
     "found": True,
     "answer": "واحد وعشرون يومًا (المادة 47).",
-    "cited": [1],
+    "cited": ["A"],
     "needs_details": False,
 }
 

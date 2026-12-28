@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from string import ascii_uppercase
 
 from egyptian_law_rag.chunks import Chunk
 from egyptian_law_rag.config import VECTOR_DB_DIR, Settings, get_settings
@@ -15,6 +16,15 @@ class SearchResult:
     chunk: Chunk
     score: float  # cosine similarity: 1 points the same way, 0 is unrelated
     rank: int  # 1 is the best result
+
+    @property
+    def label(self) -> str:
+        """The letter the model knows this article by, "A" for the best result.
+
+        A letter, never a number: the first real run showed the model answering "cited: 2"
+        for "Article 2", which named the second article of the list, one of a repealed law.
+        """
+        return ascii_uppercase[self.rank - 1]
 
 
 class Retriever:

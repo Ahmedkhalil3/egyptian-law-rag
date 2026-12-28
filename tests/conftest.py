@@ -135,7 +135,7 @@ class FakeChat:
 
 
 # What the fake chat answers when told nothing else: one of the articles was cited.
-_FOUND = {"found": True, "answer": "واحد وعشرون يومًا (المادة 124).", "cited": [1]}
+_FOUND = {"found": True, "answer": "واحد وعشرون يومًا (المادة 124).", "cited": ["A"]}
 
 
 @pytest.fixture

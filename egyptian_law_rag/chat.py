@@ -51,8 +51,8 @@ ask again for something the user already said.
 4. Otherwise answer directly: first the answer, then the conditions and the exceptions, in \
 short paragraphs or a short list.
 5. Give numbers, time limits and conditions exactly as the articles state them.
-6. Name every article you rely on inside the reply, like (المادة 104), and put its label in \
-"cited".
+6. Name every article you rely on inside the reply, like (المادة 104), and put the letter \
+that stands before that article in the list, such as "C", in "cited".
 7. Every article says whether its law is in force. A repealed or superseded law is not the \
 current law: answer from the current one, and mention the older rule only to point out \
 that it changed.
@@ -79,9 +79,9 @@ class ChatAnswer(BaseModel):
         description="True if the articles contain what is needed to answer the last message."
     )
     answer: str = Field(description="The reply, in the language of the user's last message.")
-    cited: list[int] = Field(
-        description="Labels of the articles the reply relies on, most important first. "
-        "Empty when found is false."
+    cited: list[str] = Field(
+        description="The letters of the articles the reply relies on, most important first, "
+        'such as ["C", "A"]. Empty when found is false.'
     )
     needs_details: bool = Field(
         description="True when the reply asks the user for facts that the answer depends on."

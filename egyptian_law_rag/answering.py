@@ -28,7 +28,8 @@ formal Arabic for a question in formal or Egyptian Arabic.
 4. Give numbers, time limits and conditions exactly as the articles state them. Do not \
 round, and do not infer what the articles do not say.
 5. Name every article you rely on inside the answer, for example (المادة 124) or \
-(Article 124), and put its label in "cited".
+(Article 124), and put the letter that stands before that article in the list, such as "C", \
+in "cited". An answer with found set to true cites at least one article.
 6. Every article says whether its law is in force. A repealed or superseded law is not \
 the current law. When a current article and an old one cover the same point, answer \
 from the current one, and mention the older rule only to point out that it changed.
@@ -51,9 +52,9 @@ class Answer(BaseModel):
         description="The answer, in the language of the question. "
         "When found is false: one sentence saying that the articles do not cover it."
     )
-    cited: list[int] = Field(
-        description="Labels of the articles the answer relies on, most important first. "
-        "Empty when found is false."
+    cited: list[str] = Field(
+        description="The letters of the articles the answer relies on, most important first, "
+        'such as ["C", "A"]. At least one when found is true; empty when found is false.'
     )
 
 
@@ -102,7 +103,7 @@ def article_block(result: SearchResult) -> str:
     """One article as the model sees it: its label, its citation and whether it is in force."""
     chunk = result.chunk
     lines = [
-        f"[{result.rank}] {chunk.citation_ar} ({chunk.citation_en})",
+        f"[{result.label}] {chunk.citation_ar} ({chunk.citation_en})",
         f"Law status: {_STATUS.get(chunk.law_status, chunk.law_status)}",
     ]
     if chunk.chapter:
@@ -174,10 +175,10 @@ class Answerer:
 
 
 def cited(answer: Answer, results: list[SearchResult]) -> list[SearchResult]:
-    """The articles an answer cites, in its order. A label it invented is dropped."""
+    """The articles an answer cites, in its order. A letter that names no article is dropped."""
     if not answer.found:
         return []
-    by_label = {result.rank: result for result in results}
+    by_label = {result.label: result for result in results}
     return [by_label[label] for label in dict.fromkeys(answer.cited) if label in by_label]
 
 

@@ -18,7 +18,7 @@ from egyptian_law_rag.testset import load_tests
 # The article the first question of the set cites.
 RIGHT = "labour-14-2025/annexed/2"
 
-FOUND = {"found": True, "answer": "Yes (Article 2).", "cited": [1]}
+FOUND = {"found": True, "answer": "Yes (Article 2).", "cited": ["A"]}
 
 
 class FakeRetriever:

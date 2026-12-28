@@ -215,7 +215,7 @@ def test_the_answer_command_answers_writes_a_page_and_prints_a_summary(
     assert len(fake_chat.requests) == 1
     user = fake_chat.requests[0][1][1]["content"]
     assert user.startswith("Question: إجازة سنوية")
-    assert "[2] " in user
+    assert "[B] " in user
 
     out = capsys.readouterr().out
     assert "Found in the articles: yes" in out

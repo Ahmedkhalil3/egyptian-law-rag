@@ -29,7 +29,7 @@ ASK_BACK = {"found": True, "answer": "كاتب عقد ولا لأ؟", "cited": [
 ANSWER = {
     "found": True,
     "answer": "لا يجوز فصل العامل إلا وفق الأحكام (المادة 104).",
-    "cited": [1],
+    "cited": ["A"],
     "needs_details": False,
 }
 
@@ -132,7 +132,7 @@ def test_the_model_gets_only_the_recent_part_of_a_long_conversation(make_chunk):
     assert f"كلام {first_kept - 1}" not in str(messages)
     assert messages[1]["content"] == f"كلام {first_kept}"
     assert messages[-1]["content"].startswith(
-        f"كلام {len(contents) - 1}\n\nArticles found for this message:\n\n[1] "
+        f"كلام {len(contents) - 1}\n\nArticles found for this message:\n\n[A] "
     )
 
 
