@@ -2,7 +2,13 @@
 
 from egyptian_law_rag import scoring
 from egyptian_law_rag.runs import Record
-from egyptian_law_rag.scoring import ROWS, in_the_right_script, score, table
+from egyptian_law_rag.scoring import (
+    ROWS,
+    in_the_right_script,
+    says_outdated,
+    score,
+    table,
+)
 
 RIGHT = "labour-14-2025/annexed/2"
 SECOND = "labour-14-2025/annexed/3"
@@ -172,3 +178,43 @@ def test_citing_an_amended_law_is_not_citing_an_old_law():
     scores = score(a_run(cited=[RIGHT, amended]), {**STATUS, amended: "amended"})
 
     assert not scores.old_law_cited
+
+
+def test_calling_a_current_text_outdated_fails_the_question():
+    # Reading the answers of a run showed this: with an amended article among those given,
+    # the answer called the text outdated although it relied on a current article only.
+    records = [
+        a_run(answer="Yes (Article 2). This is the version before the amendments."),
+        a_run(
+            id="a:ar",
+            language="ar",
+            answer="نعم (المادة 2). وهذا هو النص الوارد في النسخة السابقة للتعديلات.",
+        ),
+    ]
+    for record in records:
+        scores = score(record, STATUS)
+
+        assert scores.outdated_claim and not scores.every_check
+
+
+def test_saying_so_of_an_amended_article_the_answer_relies_on_is_right():
+    amended = "constitution-2014/main/52"
+    record = a_run(
+        gold=[amended],
+        retrieved=[amended],
+        cited=[amended],
+        answer=(
+            "No, it does not lapse by prescription (Article 52). "
+            "This is the text before later amendments."
+        ),
+    )
+
+    scores = score(record, {**STATUS, amended: "amended"})
+
+    assert says_outdated(record.answer)
+    assert not scores.outdated_claim and scores.every_check
+
+
+def test_an_ordinary_answer_does_not_sound_outdated():
+    assert not says_outdated("أقصى مدة ثلاثة أشهر (المادة 90). هذا شرح للنص وليس استشارة قانونية.")
+    assert not says_outdated("Three months (Article 90). This is a legal explanation.")

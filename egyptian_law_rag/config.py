@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # repr=False keeps the key out of logs whenever a Settings object is printed.
     openai_api_key: str = Field(default="", repr=False)
     chat_model: str = "gpt-6-luna"
+    # The model that grades answers. Empty means the chat model. A model is lenient towards
+    # its own answers, so a different one judges better; either way its grades are compared
+    # with labels made by hand before they are trusted.
+    judge_model: str = ""
     embedding_model: str = "text-embedding-3-large"
     # Fewer dimensions make vectors cheaper to store; None keeps the model's full size.
     embedding_dimensions: int | None = None

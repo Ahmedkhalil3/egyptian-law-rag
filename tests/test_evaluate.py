@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import httpx2
 import pytest
-from conftest import FakeChat
+from conftest import FailingChat, FakeChat, a_rate_limit
 from openai import APIError
 
 from egyptian_law_rag import evaluate, report
@@ -37,24 +37,8 @@ class FakeRetriever:
         ]
 
 
-class FailingChat(FakeChat):
-    """A chat side that cannot answer at all."""
-
-    def __init__(self, error: Exception) -> None:
-        super().__init__()
-        self.error = error
-
-    def _parse(self, model: str, messages: list[dict], response_format: type) -> SimpleNamespace:
-        raise self.error
-
-
 def an_answerer(chat: FakeChat) -> Answerer:
     return Answerer(Settings(openai_api_key="k"), client=chat)
-
-
-def rate_limit() -> APIError:
-    request = httpx2.Request("POST", "https://api.openai.com/v1/chat/completions")
-    return APIError("Rate limit reached for requests", request, body=None)
 
 
 def the_question(number: int = 0) -> Record:
@@ -104,7 +88,7 @@ def test_ask_writes_what_came_out_into_the_record(make_chunk):
 def test_an_api_error_is_kept_with_its_question_and_does_not_stop_anything(make_chunk):
     record = the_question()
 
-    evaluate.ask(FakeRetriever(make_chunk()), an_answerer(FailingChat(rate_limit())), record)
+    evaluate.ask(FakeRetriever(make_chunk()), an_answerer(FailingChat(a_rate_limit())), record)
 
     assert not record.pending and not record.searched and not record.answered
     assert record.error.startswith("APIError: Rate limit reached for requests")
@@ -148,7 +132,7 @@ def test_without_an_answerer_only_the_search_runs(make_chunk):
 def test_a_question_tried_again_starts_from_nothing(make_chunk):
     """A failed answer may leave half a result behind; a second try must not mix with it."""
     record = the_question()
-    evaluate.ask(FakeRetriever(make_chunk()), an_answerer(FailingChat(rate_limit())), record)
+    evaluate.ask(FakeRetriever(make_chunk()), an_answerer(FailingChat(a_rate_limit())), record)
     assert record.retrieved
 
     evaluate.ask(FakeRetriever(), None, record, k=1)
@@ -268,7 +252,7 @@ def test_resume_runs_only_what_failed_or_was_not_reached(monkeypatch, tmp_path, 
     # A run that stopped: the first question answered, the second failed, two never reached.
     stopped = [the_question(number) for number in range(4)]
     evaluate.ask(retriever, an_answerer(chat), stopped[0])
-    evaluate.ask(retriever, an_answerer(FailingChat(rate_limit())), stopped[1])
+    evaluate.ask(retriever, an_answerer(FailingChat(a_rate_limit())), stopped[1])
     path = tmp_path / "runs" / "stopped.jsonl"
     save_run(path, stopped)
 
@@ -310,7 +294,7 @@ def test_show_scores_a_saved_run_without_calling_the_model(
 
 def test_what_failed_is_told_how_to_be_run_again(monkeypatch, tmp_path, capsys, make_chunk):
     right = make_chunk(id=RIGHT, article=2)
-    wire(monkeypatch, tmp_path, FakeRetriever(right), FailingChat(rate_limit()), [right])
+    wire(monkeypatch, tmp_path, FakeRetriever(right), FailingChat(a_rate_limit()), [right])
 
     evaluate.main(["--limit", "1", "--no-open"])
 

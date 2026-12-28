@@ -19,6 +19,13 @@ NOT_IN_FORCE = ("repealed", "superseded")
 _ARABIC_LETTER = re.compile(r"[\u0600-\u06ff]")
 _LATIN_LETTER = re.compile(r"[A-Za-z]")
 
+# How an answer says that the text it used is older than the amendments of its law.
+_OUTDATED = re.compile(
+    r"before (?:the |later |its |any )?amendments?|pre-?amendment"
+    r"|قبل التعديل|السابق\S* للتعديل|النسخة السابقة",
+    re.IGNORECASE,
+)
+
 # The rows of the tables, in the order they are shown, and how each number is
 # printed: "share" as a percentage, "rank" between 0 and 1, the others as they are.
 ROWS: tuple[tuple[str, str], ...] = (
@@ -33,6 +40,10 @@ ROWS: tuple[tuple[str, str], ...] = (
     ("article of a law not in force, cited (lower is better)", "share"),
     ("law it must not cite, cited (lower is better)", "share"),
     ("answer in the letters of its language", "share"),
+    ("calls a current text outdated (lower is better)", "share"),
+    ("graded right by the judge", "share"),
+    ("graded partly by the judge", "share"),
+    ("graded wrong by the judge (lower is better)", "share"),
     ("tokens per answer, in and out", "count"),
     ("seconds per answer", "seconds"),
 )
@@ -57,7 +68,15 @@ class Scores:
     old_law_cited: bool | None = None  # an article of a law that is not in force is cited
     forbidden_cited: bool | None = None  # an article of a law the answer must not rely on is cited
     right_script: bool | None = None  # the answer is written in the letters of its language
+    outdated_claim: bool | None = (
+        None  # the answer calls its text outdated without relying on an amended article
+    )
     every_check: bool | None = None  # nothing that can be checked went wrong
+
+
+def says_outdated(answer: str) -> bool:
+    """Whether an answer says that the text it used is the version before later amendments."""
+    return bool(_OUTDATED.search(answer))
 
 
 def score(record: Record, status: dict[str, str]) -> Scores:
@@ -85,10 +104,16 @@ def score(record: Record, status: dict[str, str]) -> Scores:
     all_cited = gold <= cited if gold else None
     forbidden = bool({article.split("/")[0] for article in cited} & set(record.forbidden_laws))
     right_script = in_the_right_script(record.answer, record.language)
+    # Reading the answers of a run showed this: with an amended article among those given,
+    # the answer called the text outdated although it relied on a current article only.
+    relies_on_amended = any(status.get(article) == "amended" for article in cited)
+    outdated_claim = says_outdated(record.answer) and not relies_on_amended
     if gold:
-        every_check = found_ok and all_cited and not forbidden and right_script
+        every_check = (
+            found_ok and all_cited and not forbidden and right_script and not outdated_claim
+        )
     else:
-        every_check = found_ok
+        every_check = found_ok and not outdated_claim
     return Scores(
         answerable=bool(gold),
         searched=True,
@@ -102,6 +127,7 @@ def score(record: Record, status: dict[str, str]) -> Scores:
         old_law_cited=any(status.get(article, "in_force") in NOT_IN_FORCE for article in cited),
         forbidden_cited=forbidden if record.forbidden_laws else None,
         right_script=right_script,
+        outdated_claim=outdated_claim,
         every_check=every_check,
     )
 
@@ -141,6 +167,11 @@ def measures(record: Record, scores: Scores) -> dict[str, float | None]:
         if record.forbidden_laws:
             values["law it must not cite, cited (lower is better)"] = float(scores.forbidden_cited)
         values["answer in the letters of its language"] = float(scores.right_script)
+        values["calls a current text outdated (lower is better)"] = float(scores.outdated_claim)
+        if record.grade:
+            values["graded right by the judge"] = float(record.grade == "right")
+            values["graded partly by the judge"] = float(record.grade == "partly")
+            values["graded wrong by the judge (lower is better)"] = float(record.grade == "wrong")
         values["tokens per answer, in and out"] = record.prompt_tokens + record.completion_tokens
         values["seconds per answer"] = record.seconds
     return values

@@ -330,7 +330,9 @@ def test_the_page_shows_an_answer_as_text_and_an_error_as_it_is(make_chunk):
     page = report.evaluation_page(
         [a_record(answer='<script>alert("x")</script>')], {}, {chunk.id: chunk}, "run"
     )
-    assert "<script>" not in page
+    # The answer is text; the page's own script is the one that takes hand-made grades.
+    assert '<script>alert("x")</script>' not in page
+    assert "&lt;script&gt;" in page
 
     failed = a_record(id="f:en", base="f", pending=False, error='<quota> "reached"')
     page = report.evaluation_page([failed], {}, {}, "run")

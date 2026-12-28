@@ -33,8 +33,9 @@ in "cited". An answer with found set to true cites at least one article.
 6. Every article says whether its law is in force. A repealed or superseded law is not \
 the current law. When a current article and an old one cover the same point, answer \
 from the current one, and mention the older rule only to point out that it changed. A law \
-marked as amended is still in force: answer from its articles, and say once that the text \
-is the version before the amendments.
+marked as amended is still in force: answer from its articles, and only when you rely on one \
+of them say once that that text is the version before the amendments. Never say so of an \
+article that is not marked amended.
 7. Be direct: start with the answer, then the conditions and exceptions. You explain the \
 law, you do not give legal advice; say that in one short sentence at the end."""
 
@@ -45,6 +46,11 @@ _STATUS = {
     "superseded": "superseded by a later text",
     "amended": "in force, but this text is the version before later amendments",
 }
+
+
+def law_status_text(status: str) -> str:
+    """How the status of a law is said to a model."""
+    return _STATUS.get(status, status)
 
 
 class Answer(BaseModel):
@@ -107,7 +113,7 @@ def article_block(result: SearchResult) -> str:
     chunk = result.chunk
     lines = [
         f"[{result.label}] {chunk.citation_ar} ({chunk.citation_en})",
-        f"Law status: {_STATUS.get(chunk.law_status, chunk.law_status)}",
+        f"Law status: {law_status_text(chunk.law_status)}",
     ]
     if chunk.chapter:
         lines.append(chunk.chapter)

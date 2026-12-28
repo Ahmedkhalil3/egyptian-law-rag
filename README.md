@@ -6,7 +6,7 @@ applied on a given date. Every change to the pipeline is scored against a fixed 
 
 **Status: work in progress. Steps 1 to 3 are done: the data layer, search, answering with
 citations, a chat interface (React), and a fixed test set. The baseline is measured (84% of the
-108 tuning questions pass every check), and two changes have raised it to 94%.**
+108 tuning questions pass every check), and changes made one at a time have raised it to 95%.**
 
 > This is a study project, not legal advice, and it is not affiliated with any Egyptian
 > government body. The Official Gazette (الجريدة الرسمية) is the authoritative text. Always
@@ -36,7 +36,7 @@ citations, a chat interface (React), and a fixed test set. The baseline is measu
 | 1 | Data: law registry, source loaders, article splitter, quality report | done |
 | 2 | Baseline: embed, store, retrieve, answer with citations, chat interface | done |
 | 3 | Test set: 53 questions in English, formal Arabic and Egyptian Arabic, each with the articles a correct answer must cite | done |
-| 4 | Measure the baseline: retrieval scores, judge scores, citation accuracy | baseline done; the judge is left |
+| 4 | Measure the baseline: retrieval scores, judge scores, citation accuracy | baseline done; the judge is written and to be checked against hand-made labels |
 | 5 | Improve one change at a time and re-measure (chunking, hybrid search, reranking, query rewriting) | in progress |
 | 6 | Deployed demo and final write-up | |
 
@@ -270,10 +270,32 @@ The tables are shown by language and by kind, so a weakness shows up where it is
 example a recall that is high in English and low in Egyptian Arabic is a search problem, not
 an answering problem.
 
-What this cannot decide yet is whether an answer *says* the right thing: an answer can cite
-the right article and still be wrong. That is the judge, the next piece: the model grades each
-answer against the expected one, and its grades are compared with labels made by hand before
-they are trusted.
+### The judge
+
+None of the checks above can decide whether an answer *says* the right thing: an answer can
+cite the right article and still be wrong. That needs a reader. The judge is a model used as
+that reader. For each saved answer it is given the question, the articles a correct answer must
+rely on, what a correct answer has to say, and the other articles the answer relies on, and it
+grades the answer "right", "partly" or "wrong" with one sentence saying why.
+
+```bash
+uv run python -m egyptian_law_rag.judge --run data/evaluation/runs/RUN.jsonl   # grade the answers not graded yet
+uv run python -m egyptian_law_rag.judge --run RUN.jsonl --check               # compare with grades made by hand
+```
+
+- **It grades answers that already exist.** The grades are written into the run file, one
+  answer at a time, and an answer that already has a grade is left alone (`--rejudge` grades
+  them all again).
+- **A model is lenient towards its own answers.** So the judge is trusted only as far as it
+  agrees with grades made by hand. On the page of a run, every answer has three buttons,
+  *right*, *partly* and *wrong*; the grades stay in the browser and one button saves them as
+  `labels.jsonl`. Put that file at `data/evaluation/labels.jsonl` and run `--check`, which
+  prints how often the judge agrees and lists every answer where it does not.
+- **Another model can judge.** `JUDGE_MODEL` in `.env` names a model other than the one that
+  writes the answers.
+- **The grades are rows of the tables** ("graded right by the judge"), next to the automatic
+  checks. They are not part of "every check passed": that stays a matter of what can be checked
+  without a model.
 
 ### The baseline
 
@@ -310,13 +332,23 @@ questions afterwards. The exam side is not looked at until the end.
 | 2 | The Constitution's text is marked "amended" instead of "superseded" | 11 of the 17 failed questions: the model refused to answer from a law it was told was superseded | every check passed 84% | 94%: those 11 fixed, none broken (`2026-12-28-1703-dev`) |
 | 3a | The search returns 12 articles instead of 8 | The 6 questions still failing were all search misses; the article on the notice period sat at 9th to 11th place | every right article in the search 93% | 95% (search only) |
 | 3b | The last place goes to the best article by words | The article that repealed the old labour law was not in the top 60 by meaning, but its "12" and "2003" are in the question | every right article in the search 95% | 98% (search only, `2026-12-28-1715-dev-search`) |
+| 4 | The sentence about amendments is said only of an article the answer relies on | Reading the answers by eye found three that called a current text outdated, which no check could see | answers calling a current text outdated: 3% | next run |
 
 A fix to the index came with the second change: it had judged itself up to date from the
 articles' ids and texts alone, so a corrected status never reached it.
 
 The search changes were measured without a model call: the questions of the tuning side were
-already embedded, so `--search-only` over them costs nothing. Their effect on the answers is
-measured by the next full run.
+already embedded, so `--search-only` over them costs nothing. Measured on the answers
+afterwards, every check passed went from 94% to 98%: the four questions the change was made
+for were fixed, and none broke (`2026-12-28-1719-dev`). It costs a third more tokens per
+answer (2,157 to 2,868) and no more time.
+
+Then the 87 answers of that run were read by eye, each against what a correct answer has to
+say. None was wrong. But three ended with "this is the version before the amendments" although
+the article they relied on is the current one: with an amended article among the twelve given,
+the model added the sentence even when it had not used that article. That is now a check, so
+under the checks as they are, that run passes 95%, and the instruction was tightened. This is
+what the checks cannot replace: a number only shows what it was told to look for.
 
 **Tried and dropped: blending the two orders everywhere.** The standard way to combine a search
 by meaning with a search by words is reciprocal rank fusion, where a place in either list adds
@@ -356,8 +388,9 @@ egyptian_law_rag/
   evaluate.py              the command that runs the set through the system and scores it
   runs.py                  what a run kept: one record per question, saved after each one
   scoring.py               the scores, as a plain calculation on a saved run
+  judge.py                 grades the answers of a saved run, and compares with hand-made grades
 frontend/                  the chat page: React and TypeScript, built with Vite
-tests/                     232 tests; all run offline, without an API key
+tests/                     251 tests; all run offline, without an API key
 data/processed/            the built dataset and its quality report
 data/evaluation/           the test set: the questions, and the split into tuning and exam
 data/evaluation/runs/      one file per run of the set: what the system answered for each question

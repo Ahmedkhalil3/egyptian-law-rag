@@ -47,6 +47,12 @@ class Record(BaseModel):
     pending: bool = True  # the run has not reached this question yet
     error: str = ""  # what went wrong when it was tried
 
+    # What the judge said of the answer, when it was asked.
+    grade: str = ""  # "right", "partly" or "wrong"; empty when the answer was not graded
+    because: str = ""  # the judge's reason, in English
+    judge_model: str = ""
+    judge_error: str = ""  # why the answer could not be graded, when it could not
+
     @property
     def searched(self) -> bool:
         """The search ran for this question, without an error."""

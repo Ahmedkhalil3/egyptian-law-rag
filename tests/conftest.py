@@ -6,7 +6,9 @@ below pretend to be an embedding model and to be the OpenAI client.
 
 from types import SimpleNamespace
 
+import httpx2
 import pytest
+from openai import APIError
 
 from egyptian_law_rag.chunks import Chunk
 
@@ -132,6 +134,23 @@ class FakeChat:
             usage=SimpleNamespace(prompt_tokens=1000, completion_tokens=50),
             model=model,
         )
+
+
+class FailingChat(FakeChat):
+    """A chat side that cannot answer at all: every request raises ``error``."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
+    def _parse(self, model: str, messages: list[dict], response_format: type) -> SimpleNamespace:
+        raise self.error
+
+
+def a_rate_limit() -> APIError:
+    """The error the API raises when too many requests arrive."""
+    request = httpx2.Request("POST", "https://api.openai.com/v1/chat/completions")
+    return APIError("Rate limit reached for requests", request, body=None)
 
 
 # What the fake chat answers when told nothing else: one of the articles was cited.

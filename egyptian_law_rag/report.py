@@ -229,6 +229,19 @@ _RUN_CSS = """
                                text-align: start; white-space: nowrap; }
 .law-table th { color: #57606a; font-weight: 600; }
 .law-scroll { overflow-x: auto; }
+.law-verdict { margin-top: 0.6rem; }
+.law-label { margin-top: 0.5rem; direction: ltr; }
+.law-label button, .law-labels button { font: inherit; font-size: 0.85rem; cursor: pointer;
+             border-radius: 999px; }
+.law-label button { padding: 0.05rem 0.75rem; margin-inline-end: 0.3rem; border: 1px solid #c9c6bd;
+                    background: #fff; color: #57606a; }
+.law-label button.chosen { background: #0f766e; border-color: #0f766e; color: #fff; }
+.law-labels { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap;
+              gap: 0.4rem 1rem;
+              align-items: center; direction: ltr; background: #fff; border: 1px solid #dedbd4;
+              border-radius: 10px; padding: 0.7rem 1.2rem; margin: 0 0 1rem; font-size: 0.92rem; }
+.law-labels button { padding: 0.2rem 0.9rem; background: #0f766e; border: 1px solid #0f766e;
+                     color: #fff; }
 """
 
 _RUN_CARD = """<article class="law-card">
@@ -238,6 +251,8 @@ _RUN_CARD = """<article class="law-card">
 <div>{checks}</div>
 {answer}
 {expected}
+{verdict}
+{label}
 <div class="law-line law-latin">What the search found, best first:</div>
 {hits}
 <div class="law-latin law-line">{cost}</div>
@@ -247,6 +262,59 @@ _NO_ANSWER = "A correct answer says that the law does not cover this, and cites 
 _SEARCH_ONLY = (
     '<p class="law-line law-latin">This run only searched: the model was not asked to answer.</p>'
 )
+_GRADE = """<div class="law-label" data-id="{id}">
+<span class="law-line law-latin">Your grade:</span>
+<button type="button" data-grade="right">right</button>
+<button type="button" data-grade="partly">partly</button>
+<button type="button" data-grade="wrong">wrong</button>
+</div>"""
+
+# The judge is trusted only as far as it agrees with grades made by hand. The page takes
+# those grades: they stay in the browser, and one button saves them as a file for --check.
+# The bar stays in view while the page is read.
+_LABELS = """<div class="law-labels" id="labels">
+<strong>Grades made by hand.</strong>
+<span>Grade each answer you read. The judge is trusted only as far as it agrees with them.</span>
+<span id="label-count"></span>
+<button type="button" id="label-download">Download labels.jsonl</button>
+</div>"""
+
+# What takes the grades. It comes last on the page: it has to run after the cards exist.
+_LABELS_SCRIPT = """<script>
+(function () {
+  var key = "egyptian-law-rag:labels", labels = {};
+  try { labels = JSON.parse(localStorage.getItem(key) || "{}"); } catch (error) {}
+  function keep() { try { localStorage.setItem(key, JSON.stringify(labels)); } catch (error) {} }
+  function refresh() {
+    document.querySelectorAll(".law-label").forEach(function (box) {
+      box.querySelectorAll("button").forEach(function (button) {
+        button.classList.toggle("chosen", labels[box.dataset.id] === button.dataset.grade);
+      });
+    });
+    document.getElementById("label-count").textContent = Object.keys(labels).length + " labelled";
+  }
+  document.querySelectorAll(".law-label button").forEach(function (button) {
+    button.addEventListener("click", function () {
+      labels[button.parentNode.dataset.id] = button.dataset.grade;
+      keep();
+      refresh();
+    });
+  });
+  document.getElementById("label-download").addEventListener("click", function () {
+    var lines = Object.keys(labels).sort().map(function (id) {
+      return JSON.stringify({ id: id, grade: labels[id] });
+    });
+    var link = document.createElement("a");
+    link.href = URL.createObjectURL(
+      new Blob(["\\n".join(lines) + "\\n"], { type: "application/x-ndjson" }));
+    link.download = "labels.jsonl";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  });
+  refresh();
+})();
+</script>"""
 
 
 def evaluation_page(
@@ -269,6 +337,8 @@ def evaluation_page(
         + table_html(scoring.table(records, status, group))
         for group, title in (("language", "By language"), ("category", "By kind"))
     )
+    if any(record.answered for record in records):
+        intro += _LABELS
     scored = [(record, scoring.score(record, status)) for record in records]
     wrong = [pair for pair in scored if _went_wrong(pair)]
     rest = [pair for pair in scored if not _went_wrong(pair)]
@@ -276,7 +346,8 @@ def evaluation_page(
         _run_card(number, record, scores, status, chunks)
         for number, (record, scores) in enumerate(wrong + rest, start=1)
     )
-    return page("تقييم مجموعة الاختبار", intro + tables + cards, css=_RUN_CSS)
+    taking_grades = _LABELS_SCRIPT if any(record.answered for record in records) else ""
+    return page("تقييم مجموعة الاختبار", intro + tables + cards + taking_grades, css=_RUN_CSS)
 
 
 def _went_wrong(pair: tuple[Record, scoring.Scores]) -> bool:
@@ -329,9 +400,11 @@ def _run_card(
             f"Tokens: {record.prompt_tokens:,} in, {record.completion_tokens:,} out. "
             f"{record.seconds:.1f} s. Model: {html.escape(record.model)}"
         )
+        verdict, label = _verdict(record), _GRADE.format(id=html.escape(record.id, quote=True))
     else:
         # A question that was only searched says so; one that failed has nothing to show.
         answer, expected, cost = (_SEARCH_ONLY if record.searched else ""), "", ""
+        verdict = label = ""
     return _RUN_CARD.format(
         number=number,
         category=record.category,
@@ -342,8 +415,24 @@ def _run_card(
         checks=_checks(record, scores),
         answer=answer,
         expected=expected,
+        verdict=verdict,
+        label=label,
         hits=hits,
         cost=cost,
+    )
+
+
+def _verdict(record: Record) -> str:
+    """What the judge said of an answer, when it was asked; nothing when it was not."""
+    if record.judge_error:
+        reason = html.escape(record.judge_error)
+        return f'<div class="law-latin law-line law-verdict">Not graded: {reason}</div>'
+    if not record.grade:
+        return ""
+    tone = {"right": True, "partly": None, "wrong": False}[record.grade]
+    return (
+        f'<div class="law-verdict">{_chip(f"judge: {record.grade}", good=tone)}'
+        f'<span class="law-latin law-line">{html.escape(record.because)}</span></div>'
     )
 
 
